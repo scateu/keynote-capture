@@ -44,7 +44,7 @@ on destinations(targetID)
     end timeout
 end destinations
 
-on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, topEdge, itemWidth, itemHeight, pointSize, fontName, timestampSpec, formattingSpec)
+on appendcapture(targetID, deckID, captureKind, payload, leftEdge, topEdge, itemWidth, itemHeight, pointSize, fontName, timestampSpec, formattingSpec)
     if captureKind = "image" then
         set imageSource to (POSIX file payload) as alias
     else
@@ -82,6 +82,7 @@ on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, to
                     if not (exists candidateSlide) then error "Keynote did not append the formatted slide."
                     if («class ksnt» of candidateSlide as text) is not transferMarker then error "Couldn’t confirm the imported slide. Check the end of the presentation before retrying."
                     set freshSlide to candidateSlide
+                    set «class ksnt» of freshSlide to ""
                     close document id scratchID saving no
                     set scratchID to missing value
                 end if
@@ -100,12 +101,12 @@ on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, to
                     set textBox to first «class fmti» of freshSlide
                     if preserveColors then
                         set «class sitw» of textBox to itemWidth
-                        considering case, white space, punctuation and hyphens
-                            if («class pDTx» of textBox as text) is not payload then error "Keynote changed the rich text during import."
-                        end considering
                     else
                         my formattextbox(targetID, textBox, payload, itemWidth, pointSize, fontName)
                     end if
+                    considering case, white space, punctuation and hyphens
+                        if («class pDTx» of textBox as text) is not payload then error "Keynote did not retain the full captured text."
+                    end considering
                     -- Use the destination theme's foreground for uncolored text,
                     -- without overwriting explicitly imported sRGB colors.
                     if not preserveColors or defaultColorRanges is not {} then
@@ -123,10 +124,6 @@ on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, to
                         delete colorSample
                     end if
                     set «class sipo» of textBox to {leftEdge, topEdge}
-                end if
-                if captureKind is not "image" or fullNotes is not "" then
-                    set captureStep to "Set presenter notes"
-                    set «class ksnt» of freshSlide to fullNotes
                 end if
                 if timestampSpec is not {} then
                     set captureStep to "Insert timestamp"

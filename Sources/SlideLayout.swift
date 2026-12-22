@@ -8,11 +8,9 @@ struct SlideLayout {
 
     struct Text {
         let frame: SlideLayout
-        let preview: String
-        let notes: String
+        let content: String
         let fontSize: Int
         let fontName: String
-        let sourceLength: Int // UTF-16 units retained from the clipboard, excluding the overflow hint.
     }
 
     struct Timestamp {
@@ -50,8 +48,7 @@ struct SlideLayout {
         return SlideLayout(x: (slideWidth - w) / 2, y: (usableHeight - h) / 2, width: w, height: h)
     }
 
-    static func text(_ text: String, style: CaptureTextStyle = .plain, slideWidth: Int, slideHeight: Int,
-                     footerHeight: Int = 0, keepFullCaptureInNotes: Bool = true) -> Text {
+    static func text(_ text: String, style: CaptureTextStyle = .plain, slideWidth: Int, slideHeight: Int, footerHeight: Int = 0) -> Text {
         let x = Int(Double(slideWidth) * 0.08)
         let y = Int(Double(slideHeight) * 0.10)
         let frame = SlideLayout(x: x, y: y, width: slideWidth - 2 * x, height: max(1, slideHeight - y - max(y, footerHeight)))
@@ -60,39 +57,25 @@ struct SlideLayout {
         // Leave room for Keynote's text inset and small line-height differences.
         let measuringWidth = max(1, frame.width - largest)
         let measuringHeight = max(1, frame.height - largest)
-        func result(_ source: String, at size: Int, hint: String = "", notes: String = "") -> Text {
-            Text(frame: frame, preview: source + hint, notes: notes, fontSize: size, fontName: style.fontName, sourceLength: source.utf16.count)
+        func result(at size: Int) -> Text {
+            Text(frame: frame, content: text, fontSize: size, fontName: style.fontName)
         }
-        func fits(_ value: String, at size: Int) -> Bool {
+        func fits(at size: Int) -> Bool {
             let font = NSFont(name: style.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
-            let rect = (value as NSString).boundingRect(
+            let rect = (text as NSString).boundingRect(
                 with: NSSize(width: CGFloat(measuringWidth), height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
             )
             return ceil(rect.height) <= CGFloat(measuringHeight) && ceil(rect.width) <= CGFloat(measuringWidth)
         }
 
-        // Bound layout work on unusually large clips.
-        let characters = Array(text.prefix(6001))
-        if characters.count <= 6000 {
+        // Bound measurement work, not the capture. If it doesn't fit, Keynote
+        // still gets the entire string and can let the editable box overflow.
+        if text.utf16.count <= 6000 {
             for size in stride(from: largest, through: smallest, by: -max(1, (largest - smallest) / 8)) {
-                if fits(text, at: size) { return result(text, at: size) }
+                if fits(at: size) { return result(at: size) }
             }
-            if fits(text, at: smallest) { return result(text, at: smallest) }
         }
-
-        let suffix = keepFullCaptureInNotes ? "…\n\nFull capture in presenter notes." : "…\n\nText shortened to fit this slide."
-        func prefix(_ length: Int) -> String {
-            let kept = characters.prefix(length).reversed().drop(while: \.isWhitespace)
-            return String(kept.reversed())
-        }
-        var low = 0
-        var high = min(6000, characters.count)
-        while low < high {
-            let middle = (low + high + 1) / 2
-            let candidate = prefix(middle) + suffix
-            if fits(candidate, at: smallest) { low = middle } else { high = middle - 1 }
-        }
-        return result(prefix(low), at: smallest, hint: suffix, notes: keepFullCaptureInNotes ? text : "")
+        return result(at: smallest)
     }
 }

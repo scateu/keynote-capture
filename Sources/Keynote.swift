@@ -78,8 +78,6 @@ final class KeynoteCapture {
     struct Receipt {
         let presentation: String
         let slide: Int
-        let includesPresenterNotes: Bool
-        let textWasShortened: Bool
     }
 
     private static let bundleIDs: Set<String> = ["com.apple.iWork.Keynote", "com.apple.Keynote"]
@@ -128,26 +126,20 @@ final class KeynoteCapture {
         }
     }
 
-    func append(_ payload: CapturePayload, timestamp: Date? = nil, destination: Destination? = nil,
-                preserveTerminalHighlights: Bool = true, keepFullCaptureInNotes: Bool = true, pasteTextAsImage: Bool = false) throws -> Receipt {
+    func append(_ payload: CapturePayload, timestamp: Date? = nil, destination: Destination? = nil) throws -> Receipt {
         let running = runningKeynotes()
         if let destination {
             guard running.contains(destination.applicationID) else { throw CaptureFailure.pinnedPresentationUnavailable(destination.name) }
-            return try append(payload, applicationID: destination.applicationID, timestamp: timestamp, destination: destination,
-                              preserveTerminalHighlights: preserveTerminalHighlights, keepFullCaptureInNotes: keepFullCaptureInNotes,
-                              pasteTextAsImage: pasteTextAsImage)
+            return try append(payload, applicationID: destination.applicationID, timestamp: timestamp, destination: destination)
         }
         guard let appID = running.first else {
             throw CaptureFailure.keynoteNotRunning
         }
-        return try append(payload, applicationID: appID, timestamp: timestamp,
-                          preserveTerminalHighlights: preserveTerminalHighlights, keepFullCaptureInNotes: keepFullCaptureInNotes,
-                          pasteTextAsImage: pasteTextAsImage)
+        return try append(payload, applicationID: appID, timestamp: timestamp)
     }
 
     func append(_ payload: CapturePayload, applicationID: String, expectedDeckID: String? = nil, timestamp: Date? = nil,
-                destination: Destination? = nil, preserveTerminalHighlights: Bool = true,
-                keepFullCaptureInNotes: Bool = true, pasteTextAsImage: Bool = false) throws -> Receipt {
+                destination: Destination? = nil) throws -> Receipt {
         let script = try script()
         let app = NSAppleEventDescriptor(string: applicationID)
         let deck = try script.call("deckinfo", [app, NSAppleEventDescriptor(string: destination?.documentID ?? "")])
@@ -174,17 +166,6 @@ final class KeynoteCapture {
             tempDirectory = directory
             return directory
         }
-        func preparePNG(_ image: CGImage) throws -> String {
-            let file = try prepareTempDirectory().appendingPathComponent("Capture.png")
-            guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-                throw CaptureFailure.couldNotPrepareImage
-            }
-            CGImageDestinationAddImage(destination, image, nil)
-            guard CGImageDestinationFinalize(destination) else { throw CaptureFailure.couldNotPrepareImage }
-            return file.path
-        }
-        var notes = ""
-        var textWasShortened = false
         var size = 0
         var fontName = ""
         let formatting = NSAppleEventDescriptor.list()
@@ -193,34 +174,28 @@ final class KeynoteCapture {
         let contents: String
         switch payload {
         case .image(let image):
+            let file = try prepareTempDirectory().appendingPathComponent("Capture.png")
+            guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                throw CaptureFailure.couldNotPrepareImage
+            }
+            CGImageDestinationAddImage(destination, image, nil)
+            guard CGImageDestinationFinalize(destination) else { throw CaptureFailure.couldNotPrepareImage }
             kind = "image"
-            contents = try preparePNG(image)
+            contents = file.path
             frame = .image(pixelWidth: image.width, pixelHeight: image.height, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
         case .text(let text):
             let layout = SlideLayout.text(text.string, style: text.style, slideWidth: Int(width), slideHeight: Int(height),
-                                          footerHeight: footerHeight, keepFullCaptureInNotes: keepFullCaptureInNotes)
-            textWasShortened = layout.sourceLength < text.string.utf16.count
-            let colors = CapturedText.prefix(text.colors, through: layout.sourceLength)
+                                          footerHeight: footerHeight)
+            let colors = text.colors
             let background = text.style == .terminal ? text.terminalBackground : nil
-            let highlights = CapturedText.prefix(text.highlights, through: layout.sourceLength).filter { $0.color != background }
-            let useHighlights = text.style == .terminal && preserveTerminalHighlights && !highlights.isEmpty
-            if pasteTextAsImage || useHighlights {
-                let snapshot = try TextSnapshot.render(layout, colors: colors, highlights: useHighlights ? highlights : [], background: background)
-                kind = "image"
-                contents = try preparePNG(snapshot.image)
-                notes = keepFullCaptureInNotes ? text.string : ""
-                frame = snapshot.frame
-                break
-            }
             kind = "text"
-            contents = layout.preview
-            notes = layout.notes
+            contents = layout.content
             size = layout.fontSize
             fontName = layout.fontName
             frame = layout.frame
             let hasColors = !colors.isEmpty || background != nil
             let preview: TextSlideTemplate.ColoredPreview? = hasColors ? .init(
-                text: layout.preview, colors: colors, fontSize: size, fontName: fontName, background: background
+                text: layout.content, colors: colors, fontSize: size, fontName: fontName, background: background
             ) : nil
             let styledSlide = try TextSlideTemplate.write(in: prepareTempDirectory(), slideWidth: Int(width), slideHeight: Int(height), coloredPreview: preview)
             let defaultColorRanges = NSAppleEventDescriptor.list()
@@ -243,12 +218,11 @@ final class KeynoteCapture {
             }
             timestampSpec.insert(NSAppleEventDescriptor(string: SlideLayout.Timestamp.fontName), at: 6)
         }
-        let arguments = [app] + [id, kind, contents, notes].map(NSAppleEventDescriptor.init(string:))
+        let arguments = [app] + [id, kind, contents].map(NSAppleEventDescriptor.init(string:))
             + [frame.x, frame.y, frame.width, frame.height, size].map { NSAppleEventDescriptor(int32: Int32(clamping: $0)) }
             + [NSAppleEventDescriptor(string: fontName), timestampSpec, formatting]
         let result = try script.call("appendcapture", arguments)
         guard result.int32Value > 0 else { throw CaptureFailure.invalidResponse }
-        return Receipt(presentation: name, slide: Int(result.int32Value), includesPresenterNotes: !notes.isEmpty,
-                       textWasShortened: textWasShortened)
+        return Receipt(presentation: name, slide: Int(result.int32Value))
     }
 }

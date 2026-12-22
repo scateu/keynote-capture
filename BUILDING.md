@@ -36,6 +36,6 @@ make test
 make test-keynote
 ```
 
-Run the tests from a macOS login session so they can access a private test pasteboard. `make test` checks clipboard formats, slide geometry, timestamp formatting, and the compiled AppleScript bridge; it does not open Keynote or touch the general clipboard.
+Run the tests from a macOS login session so they can access a private test pasteboard. `make test` checks clipboard formats, slide geometry, timestamps, and that full text and copied images are sent through distinct capture paths. It does not open Keynote or touch the general clipboard.
 
-`make test-keynote` also requires Automation permission for the test runner. It creates disposable Keynote documents, checks slide layouts, order, timestamps, pinning, and the optional presenter-notes and text-image modes, then exports a test deck to verify saved paragraph spacing, foreground colors, and Terminal backgrounds. The test does not edit any existing document. If your installed Keynote uses the original bundle ID, run `make test-keynote KEYNOTE_ID=com.apple.iWork.Keynote`.
+`make test-keynote` also requires Automation permission for the test runner. It creates disposable Keynote documents, checks slide layouts, order, timestamps, pinning, and that oversized captures retain all text, then exports a test deck to verify saved paragraph spacing, foreground colors, and Terminal backgrounds. The test does not edit any existing document. If your installed Keynote uses the original bundle ID, run `make test-keynote KEYNOTE_ID=com.apple.iWork.Keynote`.

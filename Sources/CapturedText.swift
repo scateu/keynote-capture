@@ -125,7 +125,7 @@ struct CapturedText {
     let string: String
     var style: CaptureTextStyle = .plain
     var colors: [CaptureColorRun] = []
-    var highlights: [CaptureColorRun] = []
+    var backgroundRuns: [CaptureColorRun] = []
     var background: CaptureColor?
 
     func trimmed() -> Self? {
@@ -143,18 +143,12 @@ struct CapturedText {
         })
     }
 
-    static func prefix(_ runs: [CaptureColorRun], through length: Int) -> [CaptureColorRun] {
-        runs.prefix { $0.range.location < length }.map { run in
-            CaptureColorRun(range: NSRange(location: run.range.location, length: min(run.range.length, length - run.range.location)), color: run.color)
-        }
-    }
-
     var terminalBackground: CaptureColor? {
         if let background { return background }
         // Terminal can encode its pane background as an attribute on every run
         // rather than a document color. Don't turn a small ANSI highlight into
         // the background of the entire box.
-        let coverage = highlights.reduce(into: [CaptureColor: Int]()) { $0[$1.color, default: 0] += $1.range.length }
+        let coverage = backgroundRuns.reduce(into: [CaptureColor: Int]()) { $0[$1.color, default: 0] += $1.range.length }
         guard let dominant = coverage.max(by: { $0.value < $1.value }), dominant.value > string.utf16.count / 2 else { return nil }
         return dominant.key
     }
@@ -181,7 +175,7 @@ struct CapturedText {
         }
         let backdrop = (attributes?[NSAttributedString.DocumentAttributeKey.backgroundColor] as? NSColor).flatMap(CaptureColor.init)
         return Self(string: result.string, style: style, colors: runs(for: .foregroundColor),
-                    highlights: style == .terminal ? runs(for: .backgroundColor) : [],
+                    backgroundRuns: style == .terminal ? runs(for: .backgroundColor) : [],
                     background: style == .terminal ? backdrop : nil).trimmed()
     }
 }

@@ -28,10 +28,9 @@ The helper appends one slide at the end using a blank layout from the presentati
 To type an idea directly, choose **Quick Note…** and press **Command–Return** to append it. A failed capture leaves the draft intact.
 
 - **Images:** An actual clipboard image (including a copied local image file from Finder) takes priority over text. One image is added, centered and scaled to fit without stretching. Copying an image URL alone won’t download it.
-- **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept without adding extra space before paragraphs. Long clips get a preview on the slide.
+- **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept without adding extra space before paragraphs. Long captures aren’t shortened or moved into presenter notes. The text box may extend past the slide so you can resize it by hand.
 - **Rich text and HTML:** Editable Helvetica at one size per slide, with **0 pt Before Paragraph**. Foreground colors from RTF and inline HTML styling are kept. Web headings, paragraphs, line breaks, and lists remain readable; embedded media is discarded and remote resources aren’t fetched.
-- **Terminal.app:** Use Terminal’s regular **Copy** command to include formatting. Terminal captures use Menlo and keep the indentation, syntax colors, and pane background. Terminal is detected when possible; choose **Capture Clipboard as Terminal Text** to force this treatment. A plain-text copy doesn’t contain the original colors.
-- **Inline Terminal highlights:** When the copied text has multiple background colors, **Preserve Inline Terminal Highlights** (on by default) uses a Menlo snapshot. Turn it off to keep those captures editable when you don’t need the inline backgrounds.
+- **Terminal.app:** Use Terminal’s regular **Copy** command to include formatting. Terminal captures are editable Menlo text that keeps indentation, syntax colors, and the pane background. Inline background highlights aren’t transferred. Terminal is detected when possible; choose **Capture Clipboard as Terminal Text** to force this treatment. A plain-text copy doesn’t contain the original colors.
 
 Keynote may briefly open a temporary formatting slide for text captures. For colored captures, the temporary file contains the formatted slide preview. The file is removed after capture, and the helper never rewrites your clipboard.
 
@@ -39,15 +38,9 @@ Keynote may briefly open a temporary formatting slide for text captures. For col
 
 Open **Destination** and select any open Keynote presentation. The list refreshes each time you open it, so a presentation opened later becomes available without changing your pin. Clipboard captures, Terminal captures, and Quick Notes all use the same destination. If the pinned presentation closes, capture stops rather than redirecting to a different deck. Choose **Use Front Presentation** to unpin. Pins last for the current helper session.
 
-## Optional full capture in presenter notes
-
-**Full Capture in Presenter Notes** is on by default and remembers your choice. It saves the original text to presenter notes when a capture is shortened to fit or rendered as an image. Turn it off to leave notes empty; long captures still show a shortened preview, with a message that the text was shortened. Captures that already fit as editable slide text don’t add duplicate notes, and changing the setting doesn’t affect existing slides.
-
 ## Spelling underlines
 
 Quick Notes don’t check spelling or grammar or autocorrect your text. Editable slides still follow Keynote’s spelling settings, which the helper doesn’t change. To keep editable text without live spelling marks, turn off **Edit → Spelling and Grammar → Check Spelling While Typing** in Keynote.
-
-For a setting that only affects captures, turn on **Paste Text as Image (No Spelling Underlines)** in the helper. It uses the usual Menlo or Helvetica styling and colors, but the slide contains an image rather than editable text. Leave **Full Capture in Presenter Notes** on to keep a copy of the original text. Image mode is off by default.
 
 ## Optional capture timestamp
 

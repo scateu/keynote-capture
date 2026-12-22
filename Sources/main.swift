@@ -2,9 +2,6 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let timestampPreference = "appendTimestamp"
-    private static let terminalHighlightsPreference = "preserveTerminalHighlights"
-    private static let presenterNotesPreference = "keepFullCaptureInPresenterNotes"
-    private static let textImagePreference = "pasteTextAsImage"
     private let keynoter = KeynoteCapture()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
@@ -20,13 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var capturing = false
     private lazy var captureItem = action("Capture Clipboard", #selector(captureClipboard))
     private lazy var timestampItem = action("Add Capture Timestamp", #selector(toggleTimestamp))
-    private lazy var terminalHighlightsItem = action("Preserve Inline Terminal Highlights", #selector(toggleTerminalHighlights))
-    private lazy var presenterNotesItem = action("Full Capture in Presenter Notes", #selector(togglePresenterNotes))
-    private lazy var textImageItem = action("Paste Text as Image (No Spelling Underlines)", #selector(toggleTextImage))
     private let lastCapture = NSMenuItem(title: "No captures yet", action: nil, keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: [Self.terminalHighlightsPreference: true, Self.presenterNotesPreference: true])
         installEditMenu()
         observeClipboard(frontmost: NSWorkspace.shared.frontmostApplication)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontmostApplicationChanged(_:)),
@@ -43,15 +36,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(destinationItem)
         timestampItem.state = timestampsEnabled ? .on : .off
         menu.addItem(timestampItem)
-        terminalHighlightsItem.state = terminalHighlightsEnabled ? .on : .off
-        terminalHighlightsItem.toolTip = "Use a Menlo image for inline backgrounds that Keynote drops."
-        menu.addItem(terminalHighlightsItem)
-        presenterNotesItem.state = presenterNotesEnabled ? .on : .off
-        presenterNotesItem.toolTip = "Keep the original text when a capture is shortened or rendered as an image."
-        menu.addItem(presenterNotesItem)
-        textImageItem.state = textImageEnabled ? .on : .off
-        textImageItem.toolTip = "Text is rendered as an image and won’t be editable on the slide."
-        menu.addItem(textImageItem)
         menu.addItem(.separator())
         menu.addItem(lastCapture)
         menu.addItem(.separator())
@@ -159,9 +143,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var timestampsEnabled: Bool { UserDefaults.standard.bool(forKey: Self.timestampPreference) }
-    private var terminalHighlightsEnabled: Bool { UserDefaults.standard.bool(forKey: Self.terminalHighlightsPreference) }
-    private var presenterNotesEnabled: Bool { UserDefaults.standard.bool(forKey: Self.presenterNotesPreference) }
-    private var textImageEnabled: Bool { UserDefaults.standard.bool(forKey: Self.textImagePreference) }
 
     @objc private func toggleTimestamp() {
         let enabled = !timestampsEnabled
@@ -169,41 +150,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timestampItem.state = enabled ? .on : .off
     }
 
-    @objc private func toggleTerminalHighlights() {
-        let enabled = !terminalHighlightsEnabled
-        UserDefaults.standard.set(enabled, forKey: Self.terminalHighlightsPreference)
-        terminalHighlightsItem.state = enabled ? .on : .off
-    }
-
-    @objc private func togglePresenterNotes() {
-        let enabled = !presenterNotesEnabled
-        UserDefaults.standard.set(enabled, forKey: Self.presenterNotesPreference)
-        presenterNotesItem.state = enabled ? .on : .off
-    }
-
-    @objc private func toggleTextImage() {
-        let enabled = !textImageEnabled
-        UserDefaults.standard.set(enabled, forKey: Self.textImagePreference)
-        textImageItem.state = enabled ? .on : .off
-    }
-
     private func capture(_ payload: CapturePayload) -> Bool {
         guard !capturing else { return false }
         capturing = true
         defer { capturing = false }
         do {
-            let receipt = try keynoter.append(payload, timestamp: timestampsEnabled ? Date() : nil, destination: pinnedDestination,
-                                             preserveTerminalHighlights: terminalHighlightsEnabled, keepFullCaptureInNotes: presenterNotesEnabled,
-                                             pasteTextAsImage: textImageEnabled)
+            let receipt = try keynoter.append(payload, timestamp: timestampsEnabled ? Date() : nil, destination: pinnedDestination)
             let target = "\(receipt.presentation) · Slide \(receipt.slide)"
             lastCapture.title = "Last: \(target)"
-            var detail = target
-            if receipt.includesPresenterNotes {
-                detail += " · Full text in notes"
-            } else if receipt.textWasShortened {
-                detail += " · Text shortened to fit"
-            }
-            feedback.show(title: "Slide appended", detail: detail, success: true)
+            feedback.show(title: "Slide appended", detail: target, success: true)
             return true
         } catch {
             reportFailure(error)

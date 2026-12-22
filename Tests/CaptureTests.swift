@@ -18,12 +18,13 @@ enum CaptureTests {
             let captureURL = URL(fileURLWithPath: args[1])
             try testClipboard()
             try testLayout()
+            try testCaptureRouting()
             let script = try KeynoteScript(url: captureURL)
             try expect(try script.call("probe").stringValue == "ready", "Could not invoke compiled script from Swift.")
-            print("PASS: clipboard, layout, and compiled AppleScript bridge")
+            print("PASS: clipboard, layout, full text and image routing, and compiled AppleScript bridge")
             if args.count == 4 {
                 try testKeynote(captureURL: captureURL, fixtureURL: URL(fileURLWithPath: args[2]), applicationID: args[3])
-                print("PASS: Keynote verified formatting, optional presenter notes, text snapshots, and pinned destinations")
+                print("PASS: Keynote verified editable text, full oversized captures, images, and pinned destinations")
             }
         } catch {
             fputs("FAIL: \((error as? TestFailure)?.description ?? error.localizedDescription)\n", stderr)
@@ -135,7 +136,7 @@ enum CaptureTests {
         try write([terminal])
         let code = try assertText(terminalExample, style: .terminal)
         try expect(code.terminalBackground?.hex == "1B1D23", "Terminal's pane background was lost.")
-        try expect(code.colors.contains { $0.color.hex == "00FFFF" } && code.highlights.contains { $0.color.hex == "FFFF00" }, "Terminal lost foreground or ANSI highlight colors.")
+        try expect(code.colors.contains { $0.color.hex == "00FFFF" }, "Terminal lost a foreground color.")
 
         let forced = NSPasteboardItem()
         forced.setString("    indented code", forType: .string)
@@ -183,7 +184,7 @@ enum CaptureTests {
         let tall = SlideLayout.image(pixelWidth: 250, pixelHeight: 1800, slideWidth: 1024, slideHeight: 768)
         try expect(tall.x > 0 && tall.y > 0 && tall.width < 1024 && tall.height < 768, "Portrait image overflowed.")
         let short = SlideLayout.text("第一行\nA quick note", slideWidth: 1920, slideHeight: 1080)
-        try expect(short.preview == "第一行\nA quick note" && short.notes.isEmpty, "Short text should fit without notes.")
+        try expect(short.content == "第一行\nA quick note", "Short text should stay unchanged.")
         try expect(short.fontName == "Menlo-Regular", "Plain text should be measured in Menlo.")
         let html = SlideLayout.text("A web excerpt", style: .rich, slideWidth: 1920, slideHeight: 1080)
         try expect(html.fontName == "Helvetica", "Rich text should be laid out in Helvetica.")
@@ -191,12 +192,7 @@ enum CaptureTests {
         try expect(terminal.fontName == "Menlo-Regular", "Terminal text should be laid out in Menlo.")
         let longText = String(repeating: "Line of an idea 💡 which should not be lost.\n", count: 1150)
         let long = SlideLayout.text(longText, slideWidth: 1024, slideHeight: 768)
-        try expect(long.notes == longText && long.preview.hasSuffix("Full capture in presenter notes."), "Oversized text was not preserved.")
-        let previewOnly = SlideLayout.text(longText, slideWidth: 1024, slideHeight: 768, keepFullCaptureInNotes: false)
-        try expect(previewOnly.notes.isEmpty && previewOnly.preview.hasSuffix("Text shortened to fit this slide."),
-                   "A preview without notes should explain that the clip was shortened.")
-        try expect(long.preview.hasPrefix("Line of an idea 💡"), "The long clip should still have a slide preview.")
-        try expect(long.preview.utf16.count > long.sourceLength, "Overflow text must not inherit a clipboard color.")
+        try expect(long.content == longText, "Oversized text should be retained even when it does not fit.")
         let gapProbe = TextSlideTemplate.ColoredPreview(text: "😀☕️AB", colors: [
             CaptureColorRun(range: NSRange(location: 4, length: 1), color: CaptureColor(rgb: 0xFF0000))
         ], fontSize: 24)
@@ -210,6 +206,42 @@ enum CaptureTests {
         try expect(imageWithFooter.y + imageWithFooter.height <= 1080 - timestamp.footerHeight, "Image overlapped the timestamp footer.")
         let shortSlide = SlideLayout.text("A quick note", slideWidth: 1440, slideHeight: 320, footerHeight: timestamp.footerHeight)
         try expect(shortSlide.frame.y + shortSlide.frame.height <= 320 - timestamp.footerHeight, "Text overlapped the timestamp footer.")
+    }
+
+    private static func testCaptureRouting() throws {
+        // Exercise the real capture preparation against an AppleScript stand-in
+        // so the text-vs-image invariant can be tested without opening Keynote.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("keynote-routing-test-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let script = directory.appendingPathComponent("CaptureStub.applescript")
+        let source = """
+        on deckinfo(targetID, pinnedID)
+            return {"test", "Test presentation", 1024, 768}
+        end deckinfo
+
+        on appendcapture(targetID, deckID, captureKind, payload, leftEdge, topEdge, itemWidth, itemHeight, pointSize, fontName, timestampSpec, formattingSpec)
+            if captureKind is "image" then return 99000
+            if captureKind is not "text" or (count of formattingSpec) is not 3 then error "Expected an editable text capture."
+            if payload does not end with "End." then error "The end of the capture is missing."
+            return count characters of payload
+        end appendcapture
+        """
+        try source.write(to: script, atomically: true, encoding: .utf8)
+        let capture = KeynoteCapture(scriptURL: script)
+        let plain = String(repeating: "A long line that must not be shortened.\n", count: 210) + "End."
+        let rich = CapturedText(string: plain, style: .rich, colors: [
+            CaptureColorRun(range: NSRange(location: plain.utf16.count - 4, length: 4), color: CaptureColor(rgb: 0xAA0000))
+        ])
+        let terminal = CapturedText(string: "    echo yellow\nEnd.", style: .terminal, backgroundRuns: [
+            CaptureColorRun(range: NSRange(location: 9, length: 6), color: CaptureColor(rgb: 0xFFFF00))
+        ], background: CaptureColor(rgb: 0x1B1D23))
+        for content in [CapturedText(string: plain), rich, terminal] {
+            let result = try capture.append(.text(content), applicationID: "test.fixture")
+            try expect(result.slide == content.string.count, "Capture preparation shortened the text or converted it to an image.")
+        }
+        let image = try capture.append(.image(imageFixture()), applicationID: "test.fixture")
+        try expect(image.slide == 99000, "An actual image did not use the image path.")
     }
 
     private static func testKeynote(captureURL: URL, fixtureURL: URL, applicationID: String) throws {
@@ -230,14 +262,16 @@ enum CaptureTests {
         let markup = "<p>😀 Tidy <span style='color: red; font-size: 95px; font-family: Georgia'>Red&amp;&lt;bright&gt;</span> text</p><p><span style='font-size: 9px; font-family: Menlo; color:#0080ff'>Blue</span> tail</p>"
         guard let rich = HTMLText.extract(Data(markup.utf8)) else { throw TestFailure.failed("Could not parse the rich-text fixture.") }
         let text = try step("Append text") { try capture.append(.text(idea), applicationID: applicationID, expectedDeckID: idValue) }
-        try expect(text.slide == Int(count) + 1 && !text.includesPresenterNotes, "Text receipt was wrong.")
+        try expect(text.slide == Int(count) + 1, "Text receipt was wrong.")
         let captureDate = Date(timeIntervalSince1970: 1_700_000_000)
         let expectedTimestamp = SlideLayout.timestamp(captureDate, slideWidth: 1920, slideHeight: 1080).text
-        let long = String(repeating: "Full text goes in notes.\n", count: 120) + "Final sentinel."
-        let notes = try step("Append timestamped long text") {
+        let long = String(repeating: "    Every line stays on the slide.\n", count: 225) + "Final sentinel."
+        let longCapture = try step("Append timestamped long text") {
             try capture.append(.text(long), applicationID: applicationID, expectedDeckID: idValue, timestamp: captureDate)
         }
-        try expect(notes.slide == Int(count) + 2 && notes.includesPresenterNotes && notes.textWasShortened, "Notes receipt was wrong.")
+        try expect(longCapture.slide == Int(count) + 2, "Oversized capture receipt was wrong.")
+        let liveLong = try fixture.call("textboxtext", [app, id, NSAppleEventDescriptor(int32: Int32(longCapture.slide))]).stringValue
+        try expect(liveLong == long, "Keynote did not retain the entire oversized capture in the editable text box.")
         let image = try step("Append timestamped image") {
             try capture.append(.image(imageFixture()), applicationID: applicationID, expectedDeckID: idValue, timestamp: captureDate)
         }
@@ -248,15 +282,11 @@ enum CaptureTests {
         try expect(web.slide == Int(count) + 4, "Rich-text receipt was wrong.")
         guard let terminal = try CapturedText.fromRTF(terminalRTF(), style: .terminal) else { throw TestFailure.failed("Could not decode Terminal RTF.") }
         let code = try step("Append editable Terminal text") {
-            try capture.append(.text(terminal), applicationID: applicationID, expectedDeckID: idValue, preserveTerminalHighlights: false)
+            try capture.append(.text(terminal), applicationID: applicationID, expectedDeckID: idValue)
         }
         try expect(code.slide == Int(count) + 5, "Terminal text receipt was wrong.")
         let liveCode = try fixture.call("textboxtext", [app, id, NSAppleEventDescriptor(int32: Int32(code.slide))])
         try expect(liveCode.stringValue == terminalExample, "Keynote did not keep the literal Terminal indentation.")
-        let snapshot = try step("Append a Terminal snapshot with inline highlights") {
-            try capture.append(.text(terminal), applicationID: applicationID, expectedDeckID: idValue)
-        }
-        try expect(snapshot.slide == Int(count) + 6 && snapshot.includesPresenterNotes, "Terminal snapshot did not include the original text in notes.")
         let result = try step("Inspect disposable deck") {
             try fixture.call("verifyfixture", [app, id, NSAppleEventDescriptor(int32: count), layouts, NSAppleEventDescriptor(string: idea),
                                                NSAppleEventDescriptor(string: expectedTimestamp), NSAppleEventDescriptor(string: rich.string),
@@ -275,37 +305,18 @@ enum CaptureTests {
             try verifyRichStyles(coloredParagraphs)
             try verifyParagraphSpacing(try paragraphs(in: file, slide: code.slide), expected: terminalExample, normalizeExportedIndentation: true)
             try verifyTerminalStyles(try slideXML(in: file, slide: code.slide))
-            let pdf = folder.appendingPathComponent("Result.pdf")
-            _ = try fixture.call("exportpdf", [app, id, NSAppleEventDescriptor(string: pdf.path)])
-            try expect(containsYellow(in: pdf, slide: snapshot.slide), "The Terminal snapshot did not render the inline highlight.")
         }
-        let snapshotWithoutNotes = try step("Disable presenter notes for previews and snapshots") {
-            let preview = try capture.append(.text(long), applicationID: applicationID, expectedDeckID: idValue, keepFullCaptureInNotes: false)
-            try expect(preview.slide == snapshot.slide + 1 && !preview.includesPresenterNotes && preview.textWasShortened,
-                       "The preview-only capture reported the wrong result.")
-            let previewIndex = NSAppleEventDescriptor(int32: Int32(preview.slide))
-            let previewText = try fixture.call("textboxtext", [app, id, previewIndex]).stringValue
-            try expect(previewText?.hasSuffix("Text shortened to fit this slide.") == true,
-                       "Keynote did not show the preview-only warning.")
-            let previewDetails = try fixture.call("notesandimages", [app, id, previewIndex])
-            try expect(previewDetails.atIndex(1)?.stringValue == "", "Keynote saved notes for the preview despite the preference.")
-
-            let image = try capture.append(.text(terminal), applicationID: applicationID, expectedDeckID: idValue, keepFullCaptureInNotes: false)
-            try expect(image.slide == preview.slide + 1 && !image.includesPresenterNotes, "The Terminal snapshot reported notes despite the preference.")
-            let imageDetails = try fixture.call("notesandimages", [app, id, NSAppleEventDescriptor(int32: Int32(image.slide))])
-            try expect(imageDetails.atIndex(1)?.stringValue == "" && imageDetails.atIndex(2)?.int32Value == 1,
-                       "Keynote did not save a Terminal snapshot without notes.")
-            return image
-        }
-        let spellingFree = try step("Render captured text as an image without spelling checks") {
-            let original = "An exact capture of a mispellt word."
-            let image = try capture.append(.text(original), applicationID: applicationID, expectedDeckID: idValue, pasteTextAsImage: true)
-            try expect(image.slide == snapshotWithoutNotes.slide + 1 && image.includesPresenterNotes && !image.textWasShortened,
-                       "Image mode did not preserve the original text in notes.")
-            let details = try fixture.call("notesandimages", [app, id, NSAppleEventDescriptor(int32: Int32(image.slide))])
-            try expect(details.atIndex(1)?.stringValue == original && details.atIndex(2)?.int32Value == 1 && details.atIndex(3)?.int32Value == 1,
-                       "Image mode left spell-checkable text on the slide or did not save the original in presenter notes.")
-            return image
+        let overflowingTerminal = try step("Keep oversized Terminal captures editable") {
+            var longTerminal = CapturedText(string: terminal.string + "\n" + String(repeating: "    more output\n", count: 120) + "Final line.", style: .terminal)
+            longTerminal.colors = terminal.colors
+            longTerminal.backgroundRuns = terminal.backgroundRuns
+            longTerminal.background = terminal.terminalBackground
+            let result = try capture.append(.text(longTerminal), applicationID: applicationID, expectedDeckID: idValue)
+            try expect(result.slide == code.slide + 1, "Oversized Terminal capture receipt was wrong.")
+            let position = NSAppleEventDescriptor(int32: Int32(result.slide))
+            let saved = try fixture.call("textboxtext", [app, id, position]).stringValue
+            try expect(saved == longTerminal.string, "An oversized Terminal capture lost text or became an image.")
+            return result
         }
         try step("Keep the destination pinned when another deck opens") {
             let before = try capture.destinations(applicationID: applicationID)
@@ -322,7 +333,7 @@ enum CaptureTests {
             try expect(after.contains { $0.identifies(pinned) } && after.contains { $0.documentID == otherIDValue },
                        "The destination list did not refresh after a second deck opened.")
             let pinnedCapture = try capture.append(.text("Keep the first deck pinned."), destination: pinned)
-            try expect(pinnedCapture.slide == spellingFree.slide + 1, "The pinned capture was not appended to the first deck.")
+            try expect(pinnedCapture.slide == overflowingTerminal.slide + 1, "The pinned capture was not appended to the first deck.")
             try expect(try fixture.call("countslides", [app, otherID]).int32Value == otherCount, "The newly opened deck was changed.")
             _ = try fixture.call("discardfixture", [app, id])
             do {
@@ -395,24 +406,4 @@ enum CaptureTests {
         try expect(foreground.contains("00FFFF") && foreground.contains("FF0000"), "Keynote changed the Terminal foreground colors: \(foreground).")
     }
 
-    private static func containsYellow(in pdf: URL, slide: Int) -> Bool {
-        guard let page = CGPDFDocument(pdf as CFURL)?.page(at: slide) else { return false }
-        let box = page.getBoxRect(.mediaBox)
-        let width = Int(ceil(box.width)), height = Int(ceil(box.height))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
-              let raw = bitmap.data else { return false }
-        bitmap.translateBy(x: -box.minX, y: -box.minY)
-        bitmap.drawPDFPage(page)
-        let pixels = raw.assumingMemoryBound(to: UInt8.self)
-        var matches = 0
-        for index in stride(from: 0, to: width * height * 4, by: 4) {
-            if pixels[index] > 245, pixels[index + 1] > 245, pixels[index + 2] < 20 {
-                matches += 1
-                if matches >= 20 { return true }
-            }
-        }
-        return false
-    }
 }

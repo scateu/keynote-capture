@@ -118,7 +118,7 @@ enum HTMLText {
         defer { xmlFreeDoc(document) }
         var renderer = Renderer(keepsBackground: style == .terminal)
         renderer.visit(xmlDocGetRootElement(document))
-        return CapturedText(string: renderer.output, style: style, colors: renderer.colors, highlights: renderer.highlights).trimmed()
+        return CapturedText(string: renderer.output, style: style, colors: renderer.colors, backgroundRuns: renderer.backgroundRuns).trimmed()
     }
 
     private struct Renderer {
@@ -128,7 +128,7 @@ enum HTMLText {
 
         var output = ""
         var colors: [CaptureColorRun] = []
-        var highlights: [CaptureColorRun] = []
+        var backgroundRuns: [CaptureColorRun] = []
         let keepsBackground: Bool
         private var outputLength = 0
         private var pendingBreaks = 0
@@ -238,7 +238,7 @@ enum HTMLText {
                 }
             }
             add(color, to: &colors)
-            add(background, to: &highlights)
+            add(background, to: &backgroundRuns)
             output += text
             outputLength += length
         }
@@ -263,7 +263,7 @@ enum HTMLText {
                         }
                     }
                     trim(&colors)
-                    trim(&highlights)
+                    trim(&backgroundRuns)
                     let existing = output.reversed().prefix(while: { $0 == "\n" }).count
                     emit(String(repeating: "\n", count: max(0, pendingBreaks - existing)))
                 } else if pendingSpace, let last = output.last, !last.isWhitespace {
