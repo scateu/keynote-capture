@@ -12,6 +12,7 @@ struct SlideLayout {
         let notes: String
         let fontSize: Int
         let fontName: String
+        let sourceLength: Int // UTF-16 units retained from the clipboard, excluding the overflow hint.
     }
 
     struct Timestamp {
@@ -58,6 +59,9 @@ struct SlideLayout {
         // Leave room for Keynote's text inset and small line-height differences.
         let measuringWidth = max(1, frame.width - largest)
         let measuringHeight = max(1, frame.height - largest)
+        func result(_ source: String, at size: Int, hint: String = "", notes: String = "") -> Text {
+            Text(frame: frame, preview: source + hint, notes: notes, fontSize: size, fontName: style.fontName, sourceLength: source.utf16.count)
+        }
         func fits(_ value: String, at size: Int) -> Bool {
             let font = NSFont(name: style.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
             let rect = (value as NSString).boundingRect(
@@ -71,20 +75,23 @@ struct SlideLayout {
         let characters = Array(text.prefix(6001))
         if characters.count <= 6000 {
             for size in stride(from: largest, through: smallest, by: -max(1, (largest - smallest) / 8)) {
-                if fits(text, at: size) { return Text(frame: frame, preview: text, notes: "", fontSize: size, fontName: style.fontName) }
+                if fits(text, at: size) { return result(text, at: size) }
             }
-            if fits(text, at: smallest) { return Text(frame: frame, preview: text, notes: "", fontSize: smallest, fontName: style.fontName) }
+            if fits(text, at: smallest) { return result(text, at: smallest) }
         }
 
         let suffix = "…\n\nFull capture in presenter notes."
+        func prefix(_ length: Int) -> String {
+            let kept = characters.prefix(length).reversed().drop(while: \.isWhitespace)
+            return String(kept.reversed())
+        }
         var low = 0
         var high = min(6000, characters.count)
         while low < high {
             let middle = (low + high + 1) / 2
-            let candidate = String(characters.prefix(middle)).trimmingCharacters(in: .whitespacesAndNewlines) + suffix
+            let candidate = prefix(middle) + suffix
             if fits(candidate, at: smallest) { low = middle } else { high = middle - 1 }
         }
-        let preview = String(characters.prefix(low)).trimmingCharacters(in: .whitespacesAndNewlines) + suffix
-        return Text(frame: frame, preview: preview, notes: text, fontSize: smallest, fontName: style.fontName)
+        return result(prefix(low), at: smallest, hint: suffix, notes: text)
     }
 }

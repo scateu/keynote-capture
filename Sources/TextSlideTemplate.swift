@@ -1,9 +1,54 @@
 import Foundation
 
-/// Keynote's AppleScript API can replace a text box's text but cannot set its
-/// paragraph spacing. Import a one-slide PowerPoint seed with that style baked
-/// in. The seed contains no clipboard content; that travels only by Apple event.
-enum PlainTextTemplate {
+/// Keynote's AppleScript API cannot set paragraph spacing, and setting RGB via
+/// AppleScript shifts sRGB colors. Import a slide with explicit styles instead.
+enum TextSlideTemplate {
+    struct ColoredPreview {
+        let text: String
+        let colors: [CaptureColorRun]
+        let fontSize: Int
+        var fontName = CaptureTextStyle.rich.fontName
+        var background: CaptureColor?
+
+        /// Keynote's character specifiers are one-based Unicode scalar indexes.
+        /// Recolor only the gaps so theme text remains legible without changing
+        /// any explicitly colored run from the clipboard.
+        var uncoloredRanges: [ClosedRange<Int>] {
+            guard background == nil else { return [] }
+            var ranges: [ClosedRange<Int>] = []
+            var offset = 0
+            var foreground = RunCursor(runs: colors)
+            var start: Int?
+            for (index, scalar) in text.unicodeScalars.enumerated() {
+                let color = foreground.style(at: offset).color
+                let position = index + 1
+                if color != nil {
+                    if let first = start { ranges.append(first...(position - 1)); start = nil }
+                } else if start == nil {
+                    start = position
+                }
+                offset += scalar.utf16.count
+            }
+            if let start { ranges.append(start...text.unicodeScalars.count) }
+            return ranges
+        }
+    }
+
+    private struct RunCursor {
+        let runs: [CaptureColorRun]
+        private var index = 0
+
+        init(runs: [CaptureColorRun]) { self.runs = runs }
+
+        mutating func style(at position: Int) -> (color: CaptureColor?, end: Int) {
+            while index < runs.count, NSMaxRange(runs[index].range) <= position { index += 1 }
+            guard index < runs.count else { return (nil, .max) }
+            let next = runs[index]
+            if position < next.range.location { return (nil, next.range.location) }
+            return (next.color, NSMaxRange(next.range))
+        }
+    }
+
     private static let presentation = "http://schemas.openxmlformats.org/presentationml/2006/main"
     private static let drawing = "http://schemas.openxmlformats.org/drawingml/2006/main"
     private static let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -11,15 +56,15 @@ enum PlainTextTemplate {
     private static let namespaces = "xmlns:p=\"\(presentation)\" xmlns:a=\"\(drawing)\" xmlns:r=\"\(office)\""
     private static let contentTypes = "application/vnd.openxmlformats-officedocument."
 
-    static func write(in directory: URL, slideWidth: Int, slideHeight: Int) throws -> URL {
+    static func write(in directory: URL, slideWidth: Int, slideHeight: Int, coloredPreview: ColoredPreview? = nil) throws -> URL {
         let packageRoot = directory.appendingPathComponent("Package", isDirectory: true)
-        for (path, xml) in parts(slideWidth: slideWidth, slideHeight: slideHeight) {
+        for (path, xml) in parts(slideWidth: slideWidth, slideHeight: slideHeight, coloredPreview: coloredPreview) {
             let file = packageRoot.appendingPathComponent(path)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(xml.utf8).write(to: file)
         }
 
-        let template = directory.appendingPathComponent("Plain Text.pptx")
+        let template = directory.appendingPathComponent("Capture Formatting.pptx")
         let zip = Process()
         zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
         zip.currentDirectoryURL = packageRoot
@@ -29,7 +74,7 @@ enum PlainTextTemplate {
         try zip.run()
         zip.waitUntilExit()
         guard zip.terminationStatus == 0 else {
-            throw CaptureFailure.automation("Couldn’t build the formatted plain-text slide.")
+            throw CaptureFailure.automation("Couldn’t build the formatted text slide.")
         }
         return template
     }
@@ -41,7 +86,7 @@ enum PlainTextTemplate {
         return "<Relationships xmlns=\"\(package)/relationships\">\(entries)</Relationships>"
     }
 
-    private static func parts(slideWidth: Int, slideHeight: Int) -> [String: String] {
+    private static func parts(slideWidth: Int, slideHeight: Int, coloredPreview: ColoredPreview?) -> [String: String] {
         let declarations = [
             ("presentation.xml", "presentation.main"), ("slides/slide1.xml", "slide"),
             ("slideMasters/master1.xml", "slideMaster"), ("slideLayouts/layout1.xml", "slideLayout")
@@ -82,24 +127,18 @@ enum PlainTextTemplate {
           <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
         </p:sldLayout>
         """
-        let paragraph = """
-        <a:p>
-          <a:pPr><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft>
-            <a:defRPr sz="1800"><a:latin typeface="Menlo"/></a:defRPr>
-          </a:pPr>
-          <a:r><a:t>Plain text</a:t></a:r>
-        </a:p>
-        """
+        let paragraphs = paragraphXML(coloredPreview)
+        let background = coloredPreview?.background.map(solidFill) ?? "<a:noFill/>"
         let slide = """
         <p:sld \(namespaces)>
           <p:cSld><p:spTree>\(group)
             <p:sp>
               <p:nvSpPr><p:cNvPr id="2" name="Text"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
               <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="\(slideWidth * 10000)" cy="1270000"/></a:xfrm>
-                <a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln>
+                <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>\(background)<a:ln><a:noFill/></a:ln>
               </p:spPr>
               <p:txBody><a:bodyPr wrap="square" anchor="t"><a:spAutoFit/></a:bodyPr><a:lstStyle/>
-                \(paragraph)\(paragraph)
+                \(paragraphs)
               </p:txBody>
             </p:sp>
           </p:spTree></p:cSld>
@@ -119,6 +158,41 @@ enum PlainTextTemplate {
             "ppt/slides/_rels/slide1.xml.rels": relationships([("slideLayout", "../slideLayouts/layout1.xml")]),
             "ppt/theme/theme1.xml": theme,
         ]
+    }
+
+    private static func solidFill(_ color: CaptureColor) -> String {
+        "<a:solidFill><a:srgbClr val=\"\(color.hex)\"/></a:solidFill>"
+    }
+
+    private static func paragraphXML(_ preview: ColoredPreview?) -> String {
+        // For uncolored content, seed the spacing but leave the capture out of
+        // the temporary file. Keynote fills in the actual text after the move.
+        let text = preview?.text ?? "Text\nText"
+        let typeface = preview?.fontName ?? "Menlo"
+        let size = (preview?.fontSize ?? 18) * 100
+        let latin = "<a:latin typeface=\"\(typeface)\"/>"
+        let spacing = "<a:spcBef><a:spcPts val=\"0\"/></a:spcBef><a:spcAft><a:spcPts val=\"0\"/></a:spcAft>"
+        var offset = 0
+        var foreground = RunCursor(runs: preview?.colors ?? [])
+        return text.components(separatedBy: "\n").map { line in
+            let line = line as NSString
+            let end = offset + line.length
+            var content = ""
+            var position = offset
+            while position < end {
+                let color = foreground.style(at: position)
+                let stop = min(end, color.end)
+                let part = line.substring(with: NSRange(location: position - offset, length: stop - position))
+                let escaped = part.replacingOccurrences(of: "&", with: "&amp;")
+                    .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+                let ink = color.color ?? preview?.background?.contrastingText
+                let fill = ink.map(solidFill) ?? ""
+                content += "<a:r><a:rPr sz=\"\(size)\">\(fill)\(latin)</a:rPr><a:t xml:space=\"preserve\">\(escaped)</a:t></a:r>"
+                position = stop
+            }
+            offset = end + 1
+            return "<a:p><a:pPr>\(spacing)<a:defRPr sz=\"\(size)\">\(latin)</a:defRPr></a:pPr>\(content)<a:endParaRPr sz=\"\(size)\">\(latin)</a:endParaRPr></a:p>"
+        }.joined()
     }
 
     private static var theme: String {

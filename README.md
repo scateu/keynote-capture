@@ -19,7 +19,7 @@ You can copy the built app to Applications and launch it from there instead. It 
 
 ## Capture an idea
 
-1. Open the destination presentation in Keynote. If more than one presentation is open, bring the intended one to the front in Keynote first.
+1. Open the destination presentation in Keynote. By default, captures go to Keynote’s front presentation. To keep using a specific open deck, pick it from **Destination** in the menu bar.
 2. Copy an image, screenshot, text, or a web selection. Press **Control–Option–Command–K**, or choose **Capture Clipboard** from the menu bar icon. If that shortcut is already taken, the menu command still works.
 3. The first time, allow **Keynote Capture** to control Keynote when macOS asks. If you declined it, check **System Settings → Privacy & Security → Automation**. No Accessibility or Screen Recording permission is needed.
 
@@ -29,9 +29,15 @@ To type an idea directly, choose **Quick Note…** and press **Command–Return*
 
 - **Images:** An actual clipboard image (including a copied local image file from Finder) takes priority over text. One image is added, centered and scaled to fit without stretching. Copying an image URL alone won’t download it.
 - **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept without adding extra space before paragraphs. Long clips get a preview on the slide, and the complete text in presenter notes.
-- **HTML:** Web selections become text, with headings, paragraphs, line breaks and lists kept as readable structure. Styling and embedded media are discarded; the helper does not fetch remote content.
+- **Rich text and HTML:** Editable Helvetica at one size per slide, with **0 pt Before Paragraph**. Foreground colors from RTF and inline HTML styling are kept. Web headings, paragraphs, line breaks, and lists remain readable; embedded media is discarded and remote resources aren’t fetched.
+- **Terminal.app:** Use Terminal’s regular **Copy** command to include formatting. Terminal captures use Menlo and keep the indentation, syntax colors, and pane background. Terminal is detected when possible; choose **Capture Clipboard as Terminal Text** to force this treatment. A plain-text copy doesn’t contain the original colors.
+- **Inline Terminal highlights:** When the copied text has multiple background colors, **Preserve Inline Terminal Highlights** (on by default) uses a Menlo snapshot and keeps the original text in presenter notes. Turn it off to keep those captures editable when you don’t need the inline backgrounds.
 
-Keynote may briefly open a temporary formatting slide for plain-text captures. The temporary file does not contain your clipboard content and is removed after the capture.
+Keynote may briefly open a temporary formatting slide for text captures. For colored captures, the temporary file contains the formatted slide preview. The file is removed after capture, and the helper never rewrites your clipboard.
+
+## Pin a destination
+
+Open **Destination** and select any open Keynote presentation. The list refreshes each time you open it, so a presentation opened later becomes available without changing your pin. Clipboard captures, Terminal captures, and Quick Notes all use the same destination. If the pinned presentation closes, capture stops rather than redirecting to a different deck. Choose **Use Front Presentation** to unpin. Pins last for the current helper session.
 
 ## Optional capture timestamp
 

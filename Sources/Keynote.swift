@@ -7,6 +7,7 @@ enum CaptureFailure: LocalizedError {
     case emptyClipboard
     case keynoteNotRunning
     case noPresentation
+    case pinnedPresentationUnavailable(String)
     case permissionDenied
     case couldNotPrepareImage
     case invalidResponse
@@ -16,6 +17,7 @@ enum CaptureFailure: LocalizedError {
         switch self {
         case .emptyClipboard: return "Copy an image or some text first."
         case .keynoteNotRunning, .noPresentation: return "Open a presentation in Keynote and try again."
+        case .pinnedPresentationUnavailable(let name): return "“\(name)” is no longer open. Reopen it or choose another Destination. No slide was added."
         case .permissionDenied: return "Allow Keynote Capture to control Keynote in System Settings → Privacy & Security → Automation."
         case .couldNotPrepareImage: return "The clipboard image could not be prepared for Keynote."
         case .invalidResponse: return "Keynote didn’t confirm the capture. Check the last slide before retrying."
@@ -62,6 +64,17 @@ final class KeynoteScript {
 }
 
 final class KeynoteCapture {
+    struct Destination {
+        let applicationID: String
+        let documentID: String
+        let name: String
+        let path: String?
+
+        func identifies(_ other: Self) -> Bool {
+            applicationID == other.applicationID && documentID == other.documentID
+        }
+    }
+
     struct Receipt {
         let presentation: String
         let slide: Int
@@ -76,21 +89,67 @@ final class KeynoteCapture {
         self.scriptURL = scriptURL
     }
 
-    func append(_ payload: CapturePayload, timestamp: Date? = nil) throws -> Receipt {
-        let workspace = NSWorkspace.shared
-        let candidates = ([workspace.frontmostApplication].compactMap { $0 } + workspace.runningApplications)
-        guard let appID = candidates.first(where: { Self.bundleIDs.contains($0.bundleIdentifier ?? "") })?.bundleIdentifier else {
-            throw CaptureFailure.keynoteNotRunning
-        }
-        return try append(payload, applicationID: appID, timestamp: timestamp)
-    }
-
-    func append(_ payload: CapturePayload, applicationID: String, expectedDeckID: String? = nil, timestamp: Date? = nil) throws -> Receipt {
+    private func script() throws -> KeynoteScript {
         let script = try loadedScript ?? KeynoteScript(url: scriptURL)
         loadedScript = script
+        return script
+    }
+
+    private func runningKeynotes() -> [String] {
+        let workspace = NSWorkspace.shared
+        let candidates = ([workspace.frontmostApplication].compactMap { $0 } + workspace.runningApplications)
+        var seen: Set<String> = []
+        return candidates.compactMap { app in
+            guard let id = app.bundleIdentifier, Self.bundleIDs.contains(id), !app.isTerminated, seen.insert(id).inserted else { return nil }
+            return id
+        }
+    }
+
+    func destinations() throws -> [Destination] {
+        var open: [Destination] = []
+        var firstError: Error?
+        for applicationID in runningKeynotes() {
+            do { open += try destinations(applicationID: applicationID) }
+            catch { if firstError == nil { firstError = error } }
+        }
+        if open.isEmpty, let firstError { throw firstError }
+        return open
+    }
+
+    func destinations(applicationID: String) throws -> [Destination] {
+        let rows = try script().call("destinations", [NSAppleEventDescriptor(string: applicationID)])
+        guard rows.descriptorType == typeAEList else { throw CaptureFailure.invalidResponse }
+        return (0..<rows.numberOfItems).compactMap { index in
+            guard let row = rows.atIndex(index + 1), let id = row.atIndex(1)?.stringValue, !id.isEmpty,
+                  let name = row.atIndex(2)?.stringValue else { return nil }
+            let path = row.atIndex(3)?.stringValue
+            return Destination(applicationID: applicationID, documentID: id, name: name, path: path?.isEmpty == false ? path : nil)
+        }
+    }
+
+    func append(_ payload: CapturePayload, timestamp: Date? = nil, destination: Destination? = nil,
+                preserveTerminalHighlights: Bool = true) throws -> Receipt {
+        let running = runningKeynotes()
+        if let destination {
+            guard running.contains(destination.applicationID) else { throw CaptureFailure.pinnedPresentationUnavailable(destination.name) }
+            return try append(payload, applicationID: destination.applicationID, timestamp: timestamp, destination: destination,
+                              preserveTerminalHighlights: preserveTerminalHighlights)
+        }
+        guard let appID = running.first else {
+            throw CaptureFailure.keynoteNotRunning
+        }
+        return try append(payload, applicationID: appID, timestamp: timestamp, preserveTerminalHighlights: preserveTerminalHighlights)
+    }
+
+    func append(_ payload: CapturePayload, applicationID: String, expectedDeckID: String? = nil, timestamp: Date? = nil,
+                destination: Destination? = nil, preserveTerminalHighlights: Bool = true) throws -> Receipt {
+        let script = try script()
         let app = NSAppleEventDescriptor(string: applicationID)
-        let deck = try script.call("deckinfo", [app])
-        if deck.descriptorType == typeAEList && deck.numberOfItems == 0 { throw CaptureFailure.noPresentation }
+        let deck = try script.call("deckinfo", [app, NSAppleEventDescriptor(string: destination?.documentID ?? "")])
+        if deck.descriptorType == typeAEList && deck.numberOfItems == 0 {
+            if let destination { throw CaptureFailure.pinnedPresentationUnavailable(destination.name) }
+            throw CaptureFailure.noPresentation
+        }
         guard deck.numberOfItems == 4,
               let id = deck.atIndex(1)?.stringValue, !id.isEmpty,
               let name = deck.atIndex(2)?.stringValue,
@@ -110,35 +169,61 @@ final class KeynoteCapture {
             tempDirectory = directory
             return directory
         }
-        var notes = ""
-        var size = 0
-        var fontName = ""
-        var styledSlide = ""
-        let frame: SlideLayout
-        let kind: String
-        let contents: String
-        switch payload {
-        case .image(let image):
+        func preparePNG(_ image: CGImage) throws -> String {
             let file = try prepareTempDirectory().appendingPathComponent("Capture.png")
             guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
                 throw CaptureFailure.couldNotPrepareImage
             }
             CGImageDestinationAddImage(destination, image, nil)
             guard CGImageDestinationFinalize(destination) else { throw CaptureFailure.couldNotPrepareImage }
+            return file.path
+        }
+        var notes = ""
+        var size = 0
+        var fontName = ""
+        let formatting = NSAppleEventDescriptor.list()
+        let frame: SlideLayout
+        let kind: String
+        let contents: String
+        switch payload {
+        case .image(let image):
             kind = "image"
-            contents = file.path
+            contents = try preparePNG(image)
             frame = .image(pixelWidth: image.width, pixelHeight: image.height, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
-        case .text(let text, let style):
-            let layout = SlideLayout.text(text, style: style, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
+        case .text(let text):
+            let layout = SlideLayout.text(text.string, style: text.style, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
+            let colors = CapturedText.prefix(text.colors, through: layout.sourceLength)
+            let background = text.style == .terminal ? text.terminalBackground : nil
+            let highlights = CapturedText.prefix(text.highlights, through: layout.sourceLength).filter { $0.color != background }
+            if text.style == .terminal, preserveTerminalHighlights, !highlights.isEmpty {
+                let snapshot = try TerminalSnapshot.render(layout, colors: colors, highlights: highlights, background: background)
+                kind = "image"
+                contents = try preparePNG(snapshot.image)
+                notes = text.string
+                frame = snapshot.frame
+                break
+            }
             kind = "text"
             contents = layout.preview
             notes = layout.notes
             size = layout.fontSize
             fontName = layout.fontName
             frame = layout.frame
-            if style == .plain {
-                styledSlide = try PlainTextTemplate.write(in: prepareTempDirectory(), slideWidth: Int(width), slideHeight: Int(height)).path
+            let hasColors = !colors.isEmpty || background != nil
+            let preview: TextSlideTemplate.ColoredPreview? = hasColors ? .init(
+                text: layout.preview, colors: colors, fontSize: size, fontName: fontName, background: background
+            ) : nil
+            let styledSlide = try TextSlideTemplate.write(in: prepareTempDirectory(), slideWidth: Int(width), slideHeight: Int(height), coloredPreview: preview)
+            let defaultColorRanges = NSAppleEventDescriptor.list()
+            for (index, range) in (preview?.uncoloredRanges ?? []).enumerated() {
+                let span = NSAppleEventDescriptor.list()
+                span.insert(NSAppleEventDescriptor(int32: Int32(clamping: range.lowerBound)), at: 1)
+                span.insert(NSAppleEventDescriptor(int32: Int32(clamping: range.upperBound)), at: 2)
+                defaultColorRanges.insert(span, at: index + 1)
             }
+            formatting.insert(NSAppleEventDescriptor(string: styledSlide.path), at: 1)
+            formatting.insert(NSAppleEventDescriptor(boolean: preview != nil), at: 2)
+            formatting.insert(defaultColorRanges, at: 3)
         }
 
         let timestampSpec = NSAppleEventDescriptor.list()
@@ -151,7 +236,7 @@ final class KeynoteCapture {
         }
         let arguments = [app] + [id, kind, contents, notes].map(NSAppleEventDescriptor.init(string:))
             + [frame.x, frame.y, frame.width, frame.height, size].map { NSAppleEventDescriptor(int32: Int32(clamping: $0)) }
-            + [NSAppleEventDescriptor(string: fontName), timestampSpec, NSAppleEventDescriptor(string: styledSlide)]
+            + [NSAppleEventDescriptor(string: fontName), timestampSpec, formatting]
         let result = try script.call("appendcapture", arguments)
         guard result.int32Value > 0 else { throw CaptureFailure.invalidResponse }
         return Receipt(presentation: name, slide: Int(result.int32Value), includesPresenterNotes: !notes.isEmpty)

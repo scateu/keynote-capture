@@ -1,28 +1,47 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let timestampPreference = "appendTimestamp"
+    private static let terminalHighlightsPreference = "preserveTerminalHighlights"
     private let keynoter = KeynoteCapture()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
+    private let destinationMenu = NSMenu(title: "Destination")
+    private let destinationItem = NSMenuItem(title: "Destination: Front Presentation", action: nil, keyEquivalent: "")
     private let feedback = FeedbackPanel()
     private var hotKey: HotKey?
     private var quickNote: QuickNote?
+    private var clipboardSource: ClipboardSourceHistory?
+    private var pinnedDestination: KeynoteCapture.Destination? {
+        didSet { destinationItem.title = "Destination: \(pinnedDestination?.name ?? "Front Presentation")" }
+    }
     private var capturing = false
     private lazy var captureItem = action("Capture Clipboard", #selector(captureClipboard))
     private lazy var timestampItem = action("Add Capture Timestamp", #selector(toggleTimestamp))
+    private lazy var terminalHighlightsItem = action("Preserve Inline Terminal Highlights", #selector(toggleTerminalHighlights))
     private let lastCapture = NSMenuItem(title: "No captures yet", action: nil, keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UserDefaults.standard.register(defaults: [Self.terminalHighlightsPreference: true])
         installEditMenu()
+        observeClipboard(frontmost: NSWorkspace.shared.frontmostApplication)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontmostApplicationChanged(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         let button = statusItem.button
         button?.image = symbol("rectangle.stack.badge.plus", description: "Keynote Capture")
         button?.setAccessibilityLabel("Keynote Capture")
         menu.addItem(captureItem)
+        menu.addItem(action("Capture Clipboard as Terminal Text", #selector(captureTerminalText)))
         menu.addItem(action("Quick Note…", #selector(showQuickNote)))
         menu.addItem(.separator())
+        destinationMenu.delegate = self
+        destinationItem.submenu = destinationMenu
+        menu.addItem(destinationItem)
         timestampItem.state = timestampsEnabled ? .on : .off
         menu.addItem(timestampItem)
+        terminalHighlightsItem.state = terminalHighlightsEnabled ? .on : .off
+        terminalHighlightsItem.toolTip = "Use a Menlo image for inline backgrounds that Keynote drops; keep the text in presenter notes."
+        menu.addItem(terminalHighlightsItem)
         menu.addItem(.separator())
         menu.addItem(lastCapture)
         menu.addItem(.separator())
@@ -36,20 +55,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             captureItem.keyEquivalentModifierMask = [.control, .option, .command]
             button?.toolTip = "Keynote Capture — \(HotKey.shortcut)"
         } else {
-            menu.insertItem(NSMenuItem(title: "Shortcut unavailable — use this menu", action: nil, keyEquivalent: ""), at: 2)
+            menu.insertItem(NSMenuItem(title: "Shortcut unavailable — use this menu", action: nil, keyEquivalent: ""), at: 3)
             button?.toolTip = "Keynote Capture"
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { hotKey?.unregister() }
+    func applicationWillTerminate(_ notification: Notification) {
+        hotKey?.unregister()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
 
-    @objc private func captureClipboard() {
+    @objc private func frontmostApplicationChanged(_ notification: Notification) {
+        observeClipboard(frontmost: notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+
+    private func observeClipboard(frontmost: NSRunningApplication?) {
+        let count = NSPasteboard.general.changeCount
+        if clipboardSource == nil {
+            clipboardSource = ClipboardSourceHistory(changeCount: count, frontmostBundleID: frontmost?.bundleIdentifier)
+        } else {
+            clipboardSource?.observe(changeCount: count, frontmostBundleID: frontmost?.bundleIdentifier)
+        }
+    }
+
+    @objc private func captureClipboard() { captureFromClipboard(forceTerminal: false) }
+
+    @objc private func captureTerminalText() { captureFromClipboard(forceTerminal: true) }
+
+    private func captureFromClipboard(forceTerminal: Bool) {
         guard !capturing else { return }
-        guard let payload = Clipboard.read(.general) else {
+        observeClipboard(frontmost: NSWorkspace.shared.frontmostApplication)
+        guard let payload = Clipboard.read(.general, likelyTerminal: clipboardSource?.likelyTerminal == true, forceTerminal: forceTerminal) else {
             reportFailure(CaptureFailure.emptyClipboard)
             return
         }
         _ = capture(payload)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === destinationMenu else { return }
+        menu.removeAllItems()
+        let automatic = action("Use Front Presentation", #selector(useFrontPresentation))
+        automatic.state = pinnedDestination == nil ? .on : .off
+        menu.addItem(automatic)
+        menu.addItem(.separator())
+        do {
+            let open = try keynoter.destinations()
+            if let pinnedDestination {
+                if let current = open.first(where: { pinnedDestination.identifies($0) }) {
+                    self.pinnedDestination = current
+                } else {
+                    let closed = NSMenuItem(title: "Pinned: \(pinnedDestination.name) (not open)", action: nil, keyEquivalent: "")
+                    closed.state = .on
+                    menu.addItem(closed)
+                }
+            }
+            if open.isEmpty {
+                menu.addItem(NSMenuItem(title: "No open Keynote presentations", action: nil, keyEquivalent: ""))
+            }
+            let byName = Dictionary(grouping: open, by: \.name)
+            for (index, presentation) in open.enumerated() {
+                let folder = presentation.path.map { URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent }
+                let duplicate = (byName[presentation.name]?.count ?? 0) > 1
+                let title = duplicate ? "\(presentation.name) — \(folder ?? "Open presentation") (\(index + 1))" : presentation.name
+                let item = action(title, #selector(pinPresentation(_:)))
+                item.representedObject = presentation
+                item.toolTip = presentation.path
+                item.state = pinnedDestination?.identifies(presentation) == true ? .on : .off
+                menu.addItem(item)
+            }
+        } catch {
+            let message = error.localizedDescription
+            let item = NSMenuItem(title: message.count > 65 ? "Couldn’t list Keynote presentations" : message, action: nil, keyEquivalent: "")
+            item.toolTip = message
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func useFrontPresentation() { pinnedDestination = nil }
+
+    @objc private func pinPresentation(_ sender: NSMenuItem) {
+        guard let destination = sender.representedObject as? KeynoteCapture.Destination else { return }
+        pinnedDestination = destination
     }
 
     @objc private func showQuickNote() {
@@ -62,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var timestampsEnabled: Bool { UserDefaults.standard.bool(forKey: Self.timestampPreference) }
+    private var terminalHighlightsEnabled: Bool { UserDefaults.standard.bool(forKey: Self.terminalHighlightsPreference) }
 
     @objc private func toggleTimestamp() {
         let enabled = !timestampsEnabled
@@ -69,12 +157,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timestampItem.state = enabled ? .on : .off
     }
 
+    @objc private func toggleTerminalHighlights() {
+        let enabled = !terminalHighlightsEnabled
+        UserDefaults.standard.set(enabled, forKey: Self.terminalHighlightsPreference)
+        terminalHighlightsItem.state = enabled ? .on : .off
+    }
+
     private func capture(_ payload: CapturePayload) -> Bool {
         guard !capturing else { return false }
         capturing = true
         defer { capturing = false }
         do {
-            let receipt = try keynoter.append(payload, timestamp: timestampsEnabled ? Date() : nil)
+            let receipt = try keynoter.append(payload, timestamp: timestampsEnabled ? Date() : nil, destination: pinnedDestination,
+                                             preserveTerminalHighlights: terminalHighlightsEnabled)
             let target = "\(receipt.presentation) · Slide \(receipt.slide)"
             lastCapture.title = "Last: \(target)"
             feedback.show(title: "Slide appended", detail: receipt.includesPresenterNotes ? "\(target) · Full text in notes" : target, success: true)
