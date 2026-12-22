@@ -2,6 +2,12 @@
 
 A standalone macOS menu bar app for turning the clipboard into a new slide in an open Keynote presentation. It works while you’re in another app, and doesn’t change the clipboard or switch you to Keynote.
 
+## Demo
+
+![Illustrated walkthrough showing how to pin a Keynote deck, enable timestamps, and append an image, plain text, rich text, Terminal output, and a Quick Note.](docs/assets/keynote-capture-demo.gif)
+
+The GIF is an illustrated walkthrough, not a screen recording. It shows five ways to append a blank-layout slide to a pinned deck: capture a clipboard image, plain text, rich text from a web page, or Terminal output, or type a Quick Note. All text stays editable, including Terminal output with its syntax colors and pane background. The optional timestamp appears in the bottom-right corner.
+
 ## Download
 
 Download the universal `.dmg` from [GitHub Releases](https://github.com/scateu/keynote-capture/releases), then drag **Keynote Capture** into **Applications**. The universal build runs on Apple silicon and Intel Macs with macOS 13 or later. Release builds are signed ad hoc, not Developer ID–signed or notarized, so macOS may block a downloaded copy by default. You can also build it locally using the instructions below.

@@ -29,6 +29,14 @@ make dmg
 
 This builds and verifies a universal app (Apple silicon and Intel), then puts the app and an Applications shortcut in a disk image. The `.dmg` and its SHA-256 checksum are written to `.build/release/`, with filenames based on `CFBundleShortVersionString` in `Resources/Info.plist`. The default build is ad hoc–signed; the target does not notarize the app or disk image.
 
+## Regenerate the README demo
+
+```sh
+make demo
+```
+
+This renders `docs/assets/keynote-capture-demo.gif` from [the Swift illustrations](scripts/render-demo.swift). It uses macOS frameworks, not a screen recording, and does not launch Keynote or access the clipboard.
+
 ## Tests
 
 ```sh

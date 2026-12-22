@@ -13,7 +13,7 @@ VOLUME_DIR := $(RELEASE_DIR)/volume
 UNIVERSAL_APP := $(VOLUME_DIR)/Keynote Capture.app
 DMG_NAME := Keynote-Capture-$(VERSION)-universal.dmg
 
-.PHONY: all run dmg test test-keynote clean
+.PHONY: all run dmg demo test test-keynote clean
 
 all: $(BUILD_DIR)/app.stamp
 
@@ -27,6 +27,10 @@ $(BUILD_DIR)/app.stamp: $(SOURCES) Resources/Capture.applescript Resources/Info.
 
 run: all
 	open "$(APP)"
+
+demo:
+	mkdir -p "$(BUILD_DIR)"
+	xcrun swift -module-cache-path "$(BUILD_DIR)/ModuleCache" scripts/render-demo.swift docs/assets/keynote-capture-demo.gif
 
 dmg:
 	$(MAKE) BUILD_DIR="$(RELEASE_DIR)/arm64" ARCH=arm64 SIGN_IDENTITY=- all
