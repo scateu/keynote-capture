@@ -99,6 +99,9 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         editor.isRichText = false
+        editor.isContinuousSpellCheckingEnabled = false
+        editor.isGrammarCheckingEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
         editor.allowsUndo = true
         editor.font = .systemFont(ofSize: 15)
         editor.textContainerInset = NSSize(width: 7, height: 7)

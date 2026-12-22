@@ -50,7 +50,8 @@ struct SlideLayout {
         return SlideLayout(x: (slideWidth - w) / 2, y: (usableHeight - h) / 2, width: w, height: h)
     }
 
-    static func text(_ text: String, style: CaptureTextStyle = .plain, slideWidth: Int, slideHeight: Int, footerHeight: Int = 0) -> Text {
+    static func text(_ text: String, style: CaptureTextStyle = .plain, slideWidth: Int, slideHeight: Int,
+                     footerHeight: Int = 0, keepFullCaptureInNotes: Bool = true) -> Text {
         let x = Int(Double(slideWidth) * 0.08)
         let y = Int(Double(slideHeight) * 0.10)
         let frame = SlideLayout(x: x, y: y, width: slideWidth - 2 * x, height: max(1, slideHeight - y - max(y, footerHeight)))
@@ -71,7 +72,7 @@ struct SlideLayout {
             return ceil(rect.height) <= CGFloat(measuringHeight) && ceil(rect.width) <= CGFloat(measuringWidth)
         }
 
-        // Bound layout work on unusually large clips; all text remains available in notes.
+        // Bound layout work on unusually large clips.
         let characters = Array(text.prefix(6001))
         if characters.count <= 6000 {
             for size in stride(from: largest, through: smallest, by: -max(1, (largest - smallest) / 8)) {
@@ -80,7 +81,7 @@ struct SlideLayout {
             if fits(text, at: smallest) { return result(text, at: smallest) }
         }
 
-        let suffix = "…\n\nFull capture in presenter notes."
+        let suffix = keepFullCaptureInNotes ? "…\n\nFull capture in presenter notes." : "…\n\nText shortened to fit this slide."
         func prefix(_ length: Int) -> String {
             let kept = characters.prefix(length).reversed().drop(while: \.isWhitespace)
             return String(kept.reversed())
@@ -92,6 +93,6 @@ struct SlideLayout {
             let candidate = prefix(middle) + suffix
             if fits(candidate, at: smallest) { low = middle } else { high = middle - 1 }
         }
-        return result(prefix(low), at: smallest, hint: suffix, notes: text)
+        return result(prefix(low), at: smallest, hint: suffix, notes: keepFullCaptureInNotes ? text : "")
     }
 }

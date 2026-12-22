@@ -23,7 +23,7 @@ enum CaptureTests {
             print("PASS: clipboard, layout, and compiled AppleScript bridge")
             if args.count == 4 {
                 try testKeynote(captureURL: captureURL, fixtureURL: URL(fileURLWithPath: args[2]), applicationID: args[3])
-                print("PASS: Keynote verified Helvetica colors, Terminal formatting, 0 pt before paragraphs, and pinned destinations")
+                print("PASS: Keynote verified formatting, optional presenter notes, text snapshots, and pinned destinations")
             }
         } catch {
             fputs("FAIL: \((error as? TestFailure)?.description ?? error.localizedDescription)\n", stderr)
@@ -192,6 +192,9 @@ enum CaptureTests {
         let longText = String(repeating: "Line of an idea 💡 which should not be lost.\n", count: 1150)
         let long = SlideLayout.text(longText, slideWidth: 1024, slideHeight: 768)
         try expect(long.notes == longText && long.preview.hasSuffix("Full capture in presenter notes."), "Oversized text was not preserved.")
+        let previewOnly = SlideLayout.text(longText, slideWidth: 1024, slideHeight: 768, keepFullCaptureInNotes: false)
+        try expect(previewOnly.notes.isEmpty && previewOnly.preview.hasSuffix("Text shortened to fit this slide."),
+                   "A preview without notes should explain that the clip was shortened.")
         try expect(long.preview.hasPrefix("Line of an idea 💡"), "The long clip should still have a slide preview.")
         try expect(long.preview.utf16.count > long.sourceLength, "Overflow text must not inherit a clipboard color.")
         let gapProbe = TextSlideTemplate.ColoredPreview(text: "😀☕️AB", colors: [
@@ -234,7 +237,7 @@ enum CaptureTests {
         let notes = try step("Append timestamped long text") {
             try capture.append(.text(long), applicationID: applicationID, expectedDeckID: idValue, timestamp: captureDate)
         }
-        try expect(notes.slide == Int(count) + 2 && notes.includesPresenterNotes, "Notes receipt was wrong.")
+        try expect(notes.slide == Int(count) + 2 && notes.includesPresenterNotes && notes.textWasShortened, "Notes receipt was wrong.")
         let image = try step("Append timestamped image") {
             try capture.append(.image(imageFixture()), applicationID: applicationID, expectedDeckID: idValue, timestamp: captureDate)
         }
@@ -276,6 +279,34 @@ enum CaptureTests {
             _ = try fixture.call("exportpdf", [app, id, NSAppleEventDescriptor(string: pdf.path)])
             try expect(containsYellow(in: pdf, slide: snapshot.slide), "The Terminal snapshot did not render the inline highlight.")
         }
+        let snapshotWithoutNotes = try step("Disable presenter notes for previews and snapshots") {
+            let preview = try capture.append(.text(long), applicationID: applicationID, expectedDeckID: idValue, keepFullCaptureInNotes: false)
+            try expect(preview.slide == snapshot.slide + 1 && !preview.includesPresenterNotes && preview.textWasShortened,
+                       "The preview-only capture reported the wrong result.")
+            let previewIndex = NSAppleEventDescriptor(int32: Int32(preview.slide))
+            let previewText = try fixture.call("textboxtext", [app, id, previewIndex]).stringValue
+            try expect(previewText?.hasSuffix("Text shortened to fit this slide.") == true,
+                       "Keynote did not show the preview-only warning.")
+            let previewDetails = try fixture.call("notesandimages", [app, id, previewIndex])
+            try expect(previewDetails.atIndex(1)?.stringValue == "", "Keynote saved notes for the preview despite the preference.")
+
+            let image = try capture.append(.text(terminal), applicationID: applicationID, expectedDeckID: idValue, keepFullCaptureInNotes: false)
+            try expect(image.slide == preview.slide + 1 && !image.includesPresenterNotes, "The Terminal snapshot reported notes despite the preference.")
+            let imageDetails = try fixture.call("notesandimages", [app, id, NSAppleEventDescriptor(int32: Int32(image.slide))])
+            try expect(imageDetails.atIndex(1)?.stringValue == "" && imageDetails.atIndex(2)?.int32Value == 1,
+                       "Keynote did not save a Terminal snapshot without notes.")
+            return image
+        }
+        let spellingFree = try step("Render captured text as an image without spelling checks") {
+            let original = "An exact capture of a mispellt word."
+            let image = try capture.append(.text(original), applicationID: applicationID, expectedDeckID: idValue, pasteTextAsImage: true)
+            try expect(image.slide == snapshotWithoutNotes.slide + 1 && image.includesPresenterNotes && !image.textWasShortened,
+                       "Image mode did not preserve the original text in notes.")
+            let details = try fixture.call("notesandimages", [app, id, NSAppleEventDescriptor(int32: Int32(image.slide))])
+            try expect(details.atIndex(1)?.stringValue == original && details.atIndex(2)?.int32Value == 1 && details.atIndex(3)?.int32Value == 1,
+                       "Image mode left spell-checkable text on the slide or did not save the original in presenter notes.")
+            return image
+        }
         try step("Keep the destination pinned when another deck opens") {
             let before = try capture.destinations(applicationID: applicationID)
             guard let pinned = before.first(where: { $0.documentID == idValue }) else {
@@ -291,7 +322,7 @@ enum CaptureTests {
             try expect(after.contains { $0.identifies(pinned) } && after.contains { $0.documentID == otherIDValue },
                        "The destination list did not refresh after a second deck opened.")
             let pinnedCapture = try capture.append(.text("Keep the first deck pinned."), destination: pinned)
-            try expect(pinnedCapture.slide == snapshot.slide + 1, "The pinned capture was not appended to the first deck.")
+            try expect(pinnedCapture.slide == spellingFree.slide + 1, "The pinned capture was not appended to the first deck.")
             try expect(try fixture.call("countslides", [app, otherID]).int32Value == otherCount, "The newly opened deck was changed.")
             _ = try fixture.call("discardfixture", [app, id])
             do {

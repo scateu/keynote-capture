@@ -92,3 +92,10 @@ end countslides
 on textboxtext(targetID, fixtureID, slideIndex)
     tell application id targetID to return «class pDTx» of first «class fmti» of «class KnSd» slideIndex of document id fixtureID as text
 end textboxtext
+
+on notesandimages(targetID, fixtureID, slideIndex)
+    tell application id targetID
+        set capturedSlide to «class KnSd» slideIndex of document id fixtureID
+        return {«class ksnt» of capturedSlide as text, count «class imag» of capturedSlide, count «class fmti» of capturedSlide}
+    end tell
+end notesandimages

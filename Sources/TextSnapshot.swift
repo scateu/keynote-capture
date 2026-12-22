@@ -1,8 +1,7 @@
 import AppKit
 
-/// Keynote's PowerPoint importer drops inline text backgrounds. Render those
-/// unusual Terminal clips in Menlo, leaving the original text in slide notes.
-enum TerminalSnapshot {
+/// Render text that needs inline backgrounds or should not be spell-checked by Keynote.
+enum TextSnapshot {
     static func render(_ layout: SlideLayout.Text, colors: [CaptureColorRun], highlights: [CaptureColorRun],
                        background: CaptureColor?) throws -> (image: CGImage, frame: SlideLayout) {
         func color(_ value: CaptureColor) -> NSColor {
@@ -16,7 +15,8 @@ enum TerminalSnapshot {
         paragraph.paragraphSpacingBefore = 0
         paragraph.defaultTabInterval = size * 4.8
         let text = NSMutableAttributedString(string: layout.preview, attributes: [
-            .font: NSFont(name: layout.fontName, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular),
+            .font: NSFont(name: layout.fontName, size: size) ?? (layout.fontName == CaptureTextStyle.plain.fontName
+                ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size)),
             .foregroundColor: color(pane.contrastingText), .paragraphStyle: paragraph,
         ])
         for highlight in highlights {
@@ -25,7 +25,7 @@ enum TerminalSnapshot {
         for run in colors { text.addAttribute(.foregroundColor, value: color(run.color), range: run.range) }
 
         let frame = layout.frame
-        let padding = min(12.0, max(0, CGFloat(min(frame.width, frame.height) - 1) / 2))
+        let padding = min(12.0, size / 2, max(0, CGFloat(min(frame.width, frame.height) - 1) / 2))
         let width = CGFloat(frame.width)
         let measure = NSSize(width: max(1, width - 2 * padding), height: .greatestFiniteMagnitude)
         let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
