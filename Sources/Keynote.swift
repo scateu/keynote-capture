@@ -104,17 +104,22 @@ final class KeynoteCapture {
 
         var tempDirectory: URL?
         defer { if let tempDirectory { try? FileManager.default.removeItem(at: tempDirectory) } }
+        func prepareTempDirectory() throws -> URL {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("keynote-capture-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            tempDirectory = directory
+            return directory
+        }
         var notes = ""
         var size = 0
+        var fontName = ""
+        var styledSlide = ""
         let frame: SlideLayout
         let kind: String
         let contents: String
         switch payload {
         case .image(let image):
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("keynote-capture-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            tempDirectory = directory
-            let file = directory.appendingPathComponent("Capture.png")
+            let file = try prepareTempDirectory().appendingPathComponent("Capture.png")
             guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
                 throw CaptureFailure.couldNotPrepareImage
             }
@@ -123,13 +128,17 @@ final class KeynoteCapture {
             kind = "image"
             contents = file.path
             frame = .image(pixelWidth: image.width, pixelHeight: image.height, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
-        case .text(let text):
-            let layout = SlideLayout.text(text, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
+        case .text(let text, let style):
+            let layout = SlideLayout.text(text, style: style, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
             kind = "text"
             contents = layout.preview
             notes = layout.notes
             size = layout.fontSize
+            fontName = layout.fontName
             frame = layout.frame
+            if style == .plain {
+                styledSlide = try PlainTextTemplate.write(in: prepareTempDirectory(), slideWidth: Int(width), slideHeight: Int(height)).path
+            }
         }
 
         let timestampSpec = NSAppleEventDescriptor.list()
@@ -138,10 +147,11 @@ final class KeynoteCapture {
             for (index, value) in [stamp.width, stamp.fontSize, stamp.marginRight, stamp.marginBottom].enumerated() {
                 timestampSpec.insert(NSAppleEventDescriptor(int32: Int32(clamping: value)), at: index + 2)
             }
+            timestampSpec.insert(NSAppleEventDescriptor(string: SlideLayout.Timestamp.fontName), at: 6)
         }
         let arguments = [app] + [id, kind, contents, notes].map(NSAppleEventDescriptor.init(string:))
             + [frame.x, frame.y, frame.width, frame.height, size].map { NSAppleEventDescriptor(int32: Int32(clamping: $0)) }
-            + [NSAppleEventDescriptor(string: SlideLayout.Text.fontName), timestampSpec]
+            + [NSAppleEventDescriptor(string: fontName), timestampSpec, NSAppleEventDescriptor(string: styledSlide)]
         let result = try script.call("appendcapture", arguments)
         guard result.int32Value > 0 else { throw CaptureFailure.invalidResponse }
         return Receipt(presentation: name, slide: Int(result.int32Value), includesPresenterNotes: !notes.isEmpty)

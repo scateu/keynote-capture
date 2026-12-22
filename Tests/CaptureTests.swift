@@ -23,7 +23,7 @@ enum CaptureTests {
             print("PASS: clipboard, layout, and compiled AppleScript bridge")
             if args.count == 4 {
                 try testKeynote(captureURL: captureURL, fixtureURL: URL(fileURLWithPath: args[2]), applicationID: args[3])
-                print("PASS: Keynote appended blank-layout slides with text, presenter notes, and an image; timestamps are optional and in the bottom-right")
+                print("PASS: Keynote verified blank layouts, Menlo with 0 pt paragraph spacing, presenter notes, images, and optional timestamps")
             }
         } catch {
             fputs("FAIL: \((error as? TestFailure)?.description ?? error.localizedDescription)\n", stderr)
@@ -65,9 +65,9 @@ enum CaptureTests {
             pasteboard.clearContents()
             try expect(pasteboard.writeObjects(items), "Could not write test pasteboard.")
         }
-        func assertText(_ expected: String) throws {
-            guard case .text(let text) = Clipboard.read(pasteboard) else { throw TestFailure.failed("Expected text from the clipboard.") }
-            try expect(text == expected, "Unexpected clipboard text: \(text)")
+        func assertText(_ expected: String, style expectedStyle: CaptureTextStyle = .plain) throws {
+            guard case .text(let text, let style) = Clipboard.read(pasteboard) else { throw TestFailure.failed("Expected text from the clipboard.") }
+            try expect(text == expected && style == expectedStyle, "Unexpected clipboard text or style: \(text)")
         }
 
         try expect(Clipboard.read(pasteboard) == nil, "An empty pasteboard should not produce a capture.")
@@ -78,7 +78,7 @@ enum CaptureTests {
         let rich = NSPasteboardItem()
         rich.setData(Data(html.utf8), forType: .html)
         rich.setString("inferior fallback", forType: .string)
-        try write([rich]); try assertText(expected)
+        try write([rich]); try assertText(expected, style: .simplifiedRichText)
 
         let noHTMLText = NSPasteboardItem()
         noHTMLText.setData(Data("<script>omit()</script>".utf8), forType: .html)
@@ -114,6 +114,9 @@ enum CaptureTests {
         try expect(tall.x > 0 && tall.y > 0 && tall.width < 1024 && tall.height < 768, "Portrait image overflowed.")
         let short = SlideLayout.text("第一行\nA quick note", slideWidth: 1920, slideHeight: 1080)
         try expect(short.preview == "第一行\nA quick note" && short.notes.isEmpty, "Short text should fit without notes.")
+        try expect(short.fontName == "Menlo-Regular", "Plain text should be measured in Menlo.")
+        let html = SlideLayout.text("A web excerpt", style: .simplifiedRichText, slideWidth: 1920, slideHeight: 1080)
+        try expect(html.fontName == "HelveticaNeue", "Simplified rich text should retain its existing font.")
         let longText = String(repeating: "Line of an idea 💡 which should not be lost.\n", count: 1150)
         let long = SlideLayout.text(longText, slideWidth: 1024, slideHeight: 768)
         try expect(long.notes == longText && long.preview.hasSuffix("Full capture in presenter notes."), "Oversized text was not preserved.")
@@ -138,12 +141,13 @@ enum CaptureTests {
         let app = NSAppleEventDescriptor(string: applicationID)
         let created = try step("Create disposable deck") { try fixture.call("createfixture", [app]) }
         guard let id = created.atIndex(1), let idValue = id.stringValue, !idValue.isEmpty,
-              let count = created.atIndex(2)?.int32Value else {
+              let count = created.atIndex(2)?.int32Value, let layouts = created.atIndex(3) else {
             throw TestFailure.failed("Could not create an isolated Keynote test deck.")
         }
         defer { _ = try? fixture.call("discardfixture", [app, id]) }
         let capture = KeynoteCapture(scriptURL: captureURL)
-        let idea = "Idea: \"two\" \\ 世界 ☕️"
+        let idea = "Idea: \"two\" \\ 世界 ☕️\n    An indented second line\n\nThe last line"
+        let simplified = "A simplified web excerpt."
         let text = try step("Append text") { try capture.append(.text(idea), applicationID: applicationID, expectedDeckID: idValue) }
         try expect(text.slide == Int(count) + 1 && !text.includesPresenterNotes, "Text receipt was wrong.")
         let captureDate = Date(timeIntervalSince1970: 1_700_000_000)
@@ -157,10 +161,44 @@ enum CaptureTests {
             try capture.append(.image(imageFixture()), applicationID: applicationID, expectedDeckID: idValue, timestamp: captureDate)
         }
         try expect(image.slide == Int(count) + 3, "Image receipt was wrong.")
+        let web = try step("Append simplified rich text") {
+            try capture.append(.text(simplified, style: .simplifiedRichText), applicationID: applicationID, expectedDeckID: idValue)
+        }
+        try expect(web.slide == Int(count) + 4, "Simplified-text receipt was wrong.")
         let result = try step("Inspect disposable deck") {
-            try fixture.call("verifyfixture", [app, id, NSAppleEventDescriptor(int32: count), NSAppleEventDescriptor(string: idea),
-                                               NSAppleEventDescriptor(string: expectedTimestamp)])
+            try fixture.call("verifyfixture", [app, id, NSAppleEventDescriptor(int32: count), layouts, NSAppleEventDescriptor(string: idea),
+                                               NSAppleEventDescriptor(string: expectedTimestamp), NSAppleEventDescriptor(string: simplified)])
         }
         try expect(result.stringValue == "verified", result.stringValue ?? "Keynote did not confirm slide contents.")
+        try step("Verify explicit 0 pt before each paragraph") {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keynote-export-test-\(UUID())", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let file = folder.appendingPathComponent("Result.pptx")
+            _ = try fixture.call("exportfixture", [app, id, NSAppleEventDescriptor(string: file.path)])
+            try verifyParagraphSpacing(in: file, slide: text.slide, expected: idea)
+        }
+    }
+
+    private static func verifyParagraphSpacing(in file: URL, slide: Int, expected: String) throws {
+        let unzip = Process()
+        let output = Pipe()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        unzip.arguments = ["-p", file.path, "ppt/slides/slide\(slide).xml"]
+        unzip.standardOutput = output
+        try unzip.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        unzip.waitUntilExit()
+        try expect(unzip.terminationStatus == 0, "Could not read the exported slide.")
+        let xml = try XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever])
+        let paragraphs = try xml.nodes(forXPath: "//*[local-name()='txBody']/*[local-name()='p']")
+        let lines = try paragraphs.map { paragraph in
+            try paragraph.nodes(forXPath: ".//*[local-name()='t']").compactMap(\.stringValue).joined()
+        }
+        try expect(lines == expected.components(separatedBy: "\n"), "Plain text did not retain its original paragraphs.")
+        for paragraph in paragraphs {
+            let before = try paragraph.nodes(forXPath: "./*[local-name()='pPr']/*[local-name()='spcBef']/*[local-name()='spcPts']/@val")
+            try expect(before.first?.stringValue == "0", "A saved paragraph did not have an explicit 0 pt before-spacing value.")
+        }
     }
 }

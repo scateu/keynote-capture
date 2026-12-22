@@ -21,6 +21,14 @@ open '.build/Keynote Capture.app'
 - Builds target the Mac’s native architecture and use ad-hoc signing by default. They aren’t notarized distribution builds. Use `make clean` before rebuilding with a different `ARCH` or `SIGN_IDENTITY`; it removes only the generated `.build` directory.
 - On the first capture, allow **Keynote Capture** to control Keynote. If denied, use **System Settings → Privacy & Security → Automation**. Quit the old copy before opening a rebuilt app so you don’t keep using the previous menu bar process.
 
+## Build the release disk image
+
+```sh
+make dmg
+```
+
+This builds and verifies a universal app (Apple silicon and Intel), then puts the app and an Applications shortcut in a disk image. The `.dmg` and its SHA-256 checksum are written to `.build/release/`, with filenames based on `CFBundleShortVersionString` in `Resources/Info.plist`. The default build is ad hoc–signed; the target does not notarize the app or disk image.
+
 ## Tests
 
 ```sh
@@ -30,4 +38,4 @@ make test-keynote
 
 Run the tests from a macOS login session so they can access a private test pasteboard. `make test` checks clipboard formats, slide geometry, timestamp formatting, and the compiled AppleScript bridge; it does not open Keynote or touch the general clipboard.
 
-`make test-keynote` also requires Automation permission for the test runner. It creates a new disposable Keynote document, verifies that captures use a blank layout, checks slide order and contents, and tests both enabled and disabled timestamps. The test closes only the document it created. If your installed Keynote uses the original bundle ID, run `make test-keynote KEYNOTE_ID=com.apple.iWork.Keynote`.
+`make test-keynote` also requires Automation permission for the test runner. It creates a new disposable Keynote document, checks slide layouts, order and contents, and tests both enabled and disabled timestamps. It also exports the test deck to inspect the saved 0 pt before-paragraph values. The test does not edit any existing document. If your installed Keynote uses the original bundle ID, run `make test-keynote KEYNOTE_ID=com.apple.iWork.Keynote`.

@@ -2,6 +2,10 @@
 
 A standalone macOS menu bar app for turning the clipboard into a new slide in an open Keynote presentation. It works while you’re in another app, and doesn’t change the clipboard or switch you to Keynote.
 
+## Download
+
+Download the universal `.dmg` from [GitHub Releases](https://github.com/scateu/keynote-capture/releases), then drag **Keynote Capture** into **Applications**. The universal build runs on Apple silicon and Intel Macs with macOS 13 or later. Release builds are signed ad hoc, not Developer ID–signed or notarized, so macOS may block a downloaded copy by default. You can also build it locally using the instructions below.
+
 ## Build and run
 
 Requires macOS 13 or later, Keynote for capture, and Apple’s Command Line Tools (or Xcode) for building. No third-party dependencies.
@@ -24,8 +28,10 @@ The helper appends one slide at the end using a blank layout from the presentati
 To type an idea directly, choose **Quick Note…** and press **Command–Return** to append it. A failed capture leaves the draft intact.
 
 - **Images:** An actual clipboard image (including a copied local image file from Finder) takes priority over text. One image is added, centered and scaled to fit without stretching. Copying an image URL alone won’t download it.
-- **Text:** Text goes into an editable slide text box. Long clips get a preview on the slide, and the complete text in presenter notes.
+- **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept without adding extra space before paragraphs. Long clips get a preview on the slide, and the complete text in presenter notes.
 - **HTML:** Web selections become text, with headings, paragraphs, line breaks and lists kept as readable structure. Styling and embedded media are discarded; the helper does not fetch remote content.
+
+Keynote may briefly open a temporary formatting slide for plain-text captures. The temporary file does not contain your clipboard content and is removed after the capture.
 
 ## Optional capture timestamp
 

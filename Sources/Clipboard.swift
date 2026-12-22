@@ -3,8 +3,14 @@ import ImageIO
 import UniformTypeIdentifiers
 import libxml2
 
+enum CaptureTextStyle: Equatable {
+    case plain, simplifiedRichText
+
+    var fontName: String { self == .plain ? "Menlo-Regular" : "HelveticaNeue" }
+}
+
 enum CapturePayload {
-    case text(String)
+    case text(String, style: CaptureTextStyle = .plain)
     case image(CGImage)
 }
 
@@ -35,17 +41,17 @@ enum Clipboard {
         for item in items {
             if let html = item.data(forType: .html), html.count <= maxRichTextBytes,
                let text = clean(HTMLText.simplify(html)) {
-                return .text(text)
+                return .text(text, style: .simplifiedRichText)
             }
             if let value = item.string(forType: .string), let text = clean(value) { return .text(text) }
             if let rtf = item.data(forType: .rtf), rtf.count <= maxRichTextBytes,
                let value = NSAttributedString(rtf: rtf, documentAttributes: nil)?.string,
                let text = clean(value) {
-                return .text(text)
+                return .text(text, style: .simplifiedRichText)
             }
             if let url = item.string(forType: .URL), let text = clean(url) { return .text(text) }
         }
-        return pasteboard.string(forType: .string).flatMap(clean).map(CapturePayload.text)
+        return pasteboard.string(forType: .string).flatMap(clean).map { .text($0) }
     }
 
     static func clean(_ value: String) -> String? {

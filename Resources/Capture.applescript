@@ -17,9 +17,11 @@ on deckinfo(targetID)
     end timeout
 end deckinfo
 
-on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, topEdge, itemWidth, itemHeight, pointSize, fontName, timestampSpec)
+on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, topEdge, itemWidth, itemHeight, pointSize, fontName, timestampSpec, styledPath)
     if captureKind = "image" then set imageSource to (POSIX file payload) as alias
+    if styledPath is not "" then set styledFile to (POSIX file styledPath) as alias
     set freshSlide to missing value
+    set scratchID to missing value
     with timeout of 15 seconds
         tell application id targetID
             set captureStep to "Find presentation"
@@ -30,7 +32,28 @@ on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, to
                 set blankLayout to my emptylayout(targetID, targetDeck)
                 if blankLayout is missing value then error "This presentation has no blank slide layout. Add an empty layout in Keynote and try again." number -10002
                 set captureStep to "Create slide"
-                set freshSlide to make new «class KnSd» at end of «class KnSd» of targetDeck with properties {«class smas»:blankLayout}
+                if styledPath is "" then
+                    set freshSlide to make new «class KnSd» at end of «class KnSd» of targetDeck with properties {«class smas»:blankLayout}
+                else
+                    set captureStep to "Import the plain-text format"
+                    set scratchDeck to open styledFile
+                    set importedID to id of scratchDeck
+                    if importedID is deckID then error "Keynote did not open a separate document for the text format."
+                    set scratchID to importedID
+                    set sourceSlide to «class KnSd» 1 of scratchDeck
+                    set sourceBox to first «class fmti» of sourceSlide
+                    set transferMarker to "Keynote Capture styled slide " & scratchID
+                    set «class pDTx» of sourceBox to transferMarker
+                    set expectedSlideIndex to (count «class KnSd» of targetDeck) + 1
+                    set captureStep to "Append the formatted slide"
+                    move sourceSlide to after last «class KnSd» of targetDeck
+                    set candidateSlide to «class KnSd» expectedSlideIndex of targetDeck
+                    if not (exists candidateSlide) then error "Keynote did not append the formatted slide."
+                    if («class pDTx» of first «class fmti» of candidateSlide as text) is not transferMarker then error "Couldn’t confirm the imported slide. Check the end of the presentation before retrying."
+                    set freshSlide to candidateSlide
+                    close document id scratchID saving no
+                    set scratchID to missing value
+                end if
                 set «class smas» of freshSlide to blankLayout
                 set «class Ktsh» of freshSlide to false
                 set «class Kbsh» of freshSlide to false
@@ -43,7 +66,18 @@ on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, to
                     set «class sipo» of imageItem to {leftEdge, topEdge}
                 else
                     set captureStep to "Insert text"
-                    set textBox to my maketextbox(targetID, freshSlide, payload, itemWidth, pointSize, fontName)
+                    if styledPath is "" then
+                        set textBox to my maketextbox(targetID, freshSlide, payload, itemWidth, pointSize, fontName)
+                    else
+                        set textBox to first «class fmti» of freshSlide
+                        my formattextbox(targetID, textBox, payload, itemWidth, pointSize, fontName)
+                        -- A box imported from PowerPoint has the seed deck’s text color.
+                        -- Match the target theme’s default (including light text on dark themes).
+                        tell freshSlide to set colorSample to make new «class shtx»
+                        set «class pDTx» of colorSample to "Sample"
+                        set color of «class pDTx» of textBox to color of «class pDTx» of colorSample
+                        delete colorSample
+                    end if
                     set «class sipo» of textBox to {leftEdge, topEdge}
                     if fullNotes is not "" then
                         set captureStep to "Set presenter notes"
@@ -52,14 +86,19 @@ on appendcapture(targetID, deckID, captureKind, payload, fullNotes, leftEdge, to
                 end if
                 if timestampSpec is not {} then
                     set captureStep to "Insert timestamp"
-                    set {stampText, stampWidth, stampSize, marginRight, marginBottom} to timestampSpec
-                    set stampBox to my maketextbox(targetID, freshSlide, stampText, stampWidth, stampSize, fontName)
+                    set {stampText, stampWidth, stampSize, marginRight, marginBottom, stampFont} to timestampSpec
+                    set stampBox to my maketextbox(targetID, freshSlide, stampText, stampWidth, stampSize, stampFont)
                     set stampX to («class sitw» of targetDeck) - («class sitw» of stampBox) - marginRight
                     set stampY to («class sith» of targetDeck) - («class sith» of stampBox) - marginBottom
                     set «class sipo» of stampBox to {stampX, stampY}
                 end if
                 return «class KSdN» of freshSlide
             on error messageText number errorCode
+                if scratchID is not missing value then
+                    try
+                        close document id scratchID saving no
+                    end try
+                end if
                 if freshSlide is not missing value then
                     try
                         delete freshSlide
@@ -89,10 +128,16 @@ end emptylayout
 on maketextbox(targetID, targetSlide, boxText, boxWidth, boxSize, fontName)
     tell application id targetID
         tell targetSlide to set textBox to make new «class shtx»
+    end tell
+    my formattextbox(targetID, textBox, boxText, boxWidth, boxSize, fontName)
+    return textBox
+end maketextbox
+
+on formattextbox(targetID, textBox, boxText, boxWidth, boxSize, fontName)
+    tell application id targetID
         set «class pDTx» of textBox to boxText
         set «class sitw» of textBox to boxWidth
         set font of «class pDTx» of textBox to fontName
         set «class ptsz» of «class pDTx» of textBox to boxSize
-        return textBox
     end tell
-end maketextbox
+end formattextbox

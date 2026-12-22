@@ -11,10 +11,11 @@ struct SlideLayout {
         let preview: String
         let notes: String
         let fontSize: Int
-        static let fontName = "HelveticaNeue"
+        let fontName: String
     }
 
     struct Timestamp {
+        static let fontName = "HelveticaNeue"
         let text: String
         let width: Int
         let fontSize: Int
@@ -33,7 +34,7 @@ struct SlideLayout {
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         let text = formatter.string(from: date)
         let size = max(8, min(slideHeight / 44, slideWidth / 18))
-        let font = NSFont(name: Text.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
+        let font = NSFont(name: Timestamp.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
         let textWidth = Int(ceil((text as NSString).size(withAttributes: [.font: font]).width))
         let right = max(1, slideWidth / 36)
         return Timestamp(text: text, width: min(slideWidth - right, textWidth + 16), fontSize: size,
@@ -48,7 +49,7 @@ struct SlideLayout {
         return SlideLayout(x: (slideWidth - w) / 2, y: (usableHeight - h) / 2, width: w, height: h)
     }
 
-    static func text(_ text: String, slideWidth: Int, slideHeight: Int, footerHeight: Int = 0) -> Text {
+    static func text(_ text: String, style: CaptureTextStyle = .plain, slideWidth: Int, slideHeight: Int, footerHeight: Int = 0) -> Text {
         let x = Int(Double(slideWidth) * 0.08)
         let y = Int(Double(slideHeight) * 0.10)
         let frame = SlideLayout(x: x, y: y, width: slideWidth - 2 * x, height: max(1, slideHeight - y - max(y, footerHeight)))
@@ -58,7 +59,7 @@ struct SlideLayout {
         let measuringWidth = max(1, frame.width - largest)
         let measuringHeight = max(1, frame.height - largest)
         func fits(_ value: String, at size: Int) -> Bool {
-            let font = NSFont(name: Text.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
+            let font = NSFont(name: style.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
             let rect = (value as NSString).boundingRect(
                 with: NSSize(width: CGFloat(measuringWidth), height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
@@ -70,9 +71,9 @@ struct SlideLayout {
         let characters = Array(text.prefix(6001))
         if characters.count <= 6000 {
             for size in stride(from: largest, through: smallest, by: -max(1, (largest - smallest) / 8)) {
-                if fits(text, at: size) { return Text(frame: frame, preview: text, notes: "", fontSize: size) }
+                if fits(text, at: size) { return Text(frame: frame, preview: text, notes: "", fontSize: size, fontName: style.fontName) }
             }
-            if fits(text, at: smallest) { return Text(frame: frame, preview: text, notes: "", fontSize: smallest) }
+            if fits(text, at: smallest) { return Text(frame: frame, preview: text, notes: "", fontSize: smallest, fontName: style.fontName) }
         }
 
         let suffix = "…\n\nFull capture in presenter notes."
@@ -84,6 +85,6 @@ struct SlideLayout {
             if fits(candidate, at: smallest) { low = middle } else { high = middle - 1 }
         }
         let preview = String(characters.prefix(low)).trimmingCharacters(in: .whitespacesAndNewlines) + suffix
-        return Text(frame: frame, preview: preview, notes: text, fontSize: smallest)
+        return Text(frame: frame, preview: preview, notes: text, fontSize: smallest, fontName: style.fontName)
     }
 }

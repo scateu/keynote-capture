@@ -2,28 +2,31 @@
 on createfixture(targetID)
     tell application id targetID
         set newDeck to make new document
-        return {id of newDeck, count «class KnSd» of newDeck}
+        return {id of newDeck, count «class KnSd» of newDeck, count «class KnMs» of newDeck}
     end tell
 end createfixture
 
-on verifyfixture(targetID, fixtureID, initialCount, expectedIdea, expectedTimestamp)
+on verifyfixture(targetID, fixtureID, initialCount, initialLayoutCount, expectedIdea, expectedTimestamp, expectedWebText)
     tell application id targetID
         set testDeck to document id fixtureID
-        if (count «class KnSd» of testDeck) is not initialCount + 3 then return "Unexpected slide count"
+        if (count «class KnSd» of testDeck) is not initialCount + 4 then return "Unexpected slide count"
+        if (count «class KnMs» of testDeck) is not initialLayoutCount then return "Capture changed the presentation’s layouts"
         set textSlide to «class KnSd» (initialCount + 1) of testDeck
         set notesSlide to «class KnSd» (initialCount + 2) of testDeck
         set imageSlide to «class KnSd» (initialCount + 3) of testDeck
-        repeat with capturedSlide in {textSlide, notesSlide, imageSlide}
+        set webSlide to «class KnSd» (initialCount + 4) of testDeck
+        repeat with capturedSlide in {textSlide, notesSlide, imageSlide, webSlide}
             set layoutItem to «class smas» of capturedSlide
             if («class Ktsh» of layoutItem is true) or («class Kbsh» of layoutItem is true) or ((count «class fmti» of layoutItem) is not 0) then return "The capture does not use a blank layout: " & (name of layoutItem)
             if («class Ktsh» of capturedSlide is true) or («class Kbsh» of capturedSlide is true) then return "The capture displays a slide placeholder"
         end repeat
         if (count «class fmti» of textSlide) is not 1 then return "The untimestamped slide contains an extra object"
-        set foundIdea to false
-        repeat with box in every «class shtx» of textSlide
-            if («class pDTx» of box as text) is expectedIdea then set foundIdea to true
-        end repeat
-        if not foundIdea then return "The text slide does not contain the captured text"
+        set textBox to first «class fmti» of textSlide
+        if («class pDTx» of textBox as text) is not expectedIdea then return "The text slide does not contain the captured text"
+        if (font of «class pDTx» of textBox) does not start with "Menlo" then return "Plain text was not set in Menlo"
+        set webBox to first «class fmti» of webSlide
+        if («class pDTx» of webBox as text) is not expectedWebText then return "Simplified web text not found"
+        if (font of «class pDTx» of webBox) does not start with "Helvetica" then return "Simplified web text did not retain its font"
         if («class ksnt» of notesSlide as text) does not contain "Final sentinel." then return "Missing presenter notes"
         if (count «class imag» of imageSlide) is not 1 then return "Missing image"
         set fittedImage to first «class imag» of imageSlide
@@ -41,6 +44,13 @@ on verifyfixture(targetID, fixtureID, initialCount, expectedIdea, expectedTimest
         return "verified"
     end tell
 end verifyfixture
+
+on exportfixture(targetID, fixtureID, outputPath)
+    set outputFile to POSIX file outputPath
+    tell application id targetID
+        «event Knstexpo» (document id fixtureID) given «class kfil»:outputFile, «class exft»:«constant KnefKppt»
+    end tell
+end exportfixture
 
 on timestamptop(targetID, capturedSlide, stampText, deckWidth, deckHeight)
     tell application id targetID
