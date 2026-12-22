@@ -2,21 +2,22 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let timestampPreference = "appendTimestamp"
+    private static let foregroundPreference = "bringKeynoteToFrontAfterCapture"
     private let keynoter = KeynoteCapture()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     private let destinationMenu = NSMenu(title: "Destination")
     private let destinationItem = NSMenuItem(title: "Destination: Front Presentation", action: nil, keyEquivalent: "")
     private let feedback = FeedbackPanel()
-    private var hotKey: HotKey?
+    private lazy var shortcuts = GlobalShortcuts { [weak self] command in self?.perform(command) }
+    private var shortcutSettings: ShortcutSettings?
     private var quickNote: QuickNote?
     private var clipboardSource: ClipboardSourceHistory?
     private var pinnedDestination: KeynoteCapture.Destination? {
         didSet { destinationItem.title = "Destination: \(pinnedDestination?.name ?? "Front Presentation")" }
     }
     private var capturing = false
-    private lazy var captureItem = action("Capture Clipboard", #selector(captureClipboard))
-    private lazy var timestampItem = action("Add Capture Timestamp", #selector(toggleTimestamp))
+    private var commands: [ShortcutCommand: NSMenuItem] = [:]
     private let lastCapture = NSMenuItem(title: "No captures yet", action: nil, keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -27,35 +28,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let button = statusItem.button
         button?.image = symbol("rectangle.stack.badge.plus", description: "Keynote Capture")
         button?.setAccessibilityLabel("Keynote Capture")
-        menu.addItem(captureItem)
-        menu.addItem(action("Capture Clipboard as Terminal Text", #selector(captureTerminalText)))
-        menu.addItem(action("Quick Note…", #selector(showQuickNote)))
+        menu.addItem(command(.capture, #selector(captureClipboard)))
+        menu.addItem(command(.monoText, #selector(captureTerminalText)))
+        menu.addItem(command(.quickNote, #selector(showQuickNote)))
+        menu.addItem(command(.bringKeynote, #selector(bringKeynoteToFront)))
         menu.addItem(.separator())
         destinationMenu.delegate = self
         destinationItem.submenu = destinationMenu
+        destinationMenu.addItem(command(.useFrontPresentation, #selector(useFrontPresentation)))
         menu.addItem(destinationItem)
+        let timestampItem = command(.timestamp, #selector(toggleTimestamp))
         timestampItem.state = timestampsEnabled ? .on : .off
         menu.addItem(timestampItem)
+        let foregroundItem = command(.activateAfterCapture, #selector(toggleForeground))
+        foregroundItem.state = foregroundEnabled ? .on : .off
+        menu.addItem(foregroundItem)
+        menu.addItem(command(.settings, #selector(showShortcutSettings)))
         menu.addItem(.separator())
         menu.addItem(lastCapture)
         menu.addItem(.separator())
-        menu.addItem(action("Quit Keynote Capture", #selector(quit), key: "q"))
+        menu.addItem(command(.quit, #selector(quit)))
         statusItem.menu = menu
-
-        let shortcut = HotKey { [weak self] in self?.captureClipboard() }
-        hotKey = shortcut
-        if shortcut.register() == noErr {
-            captureItem.keyEquivalent = "k"
-            captureItem.keyEquivalentModifierMask = [.control, .option, .command]
-            button?.toolTip = "Keynote Capture — \(HotKey.shortcut)"
-        } else {
-            menu.insertItem(NSMenuItem(title: "Shortcut unavailable — use this menu", action: nil, keyEquivalent: ""), at: 3)
-            button?.toolTip = "Keynote Capture"
-        }
+        shortcuts.resume()
+        refreshShortcutLabels()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        hotKey?.unregister()
+        shortcuts.suspend()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
@@ -87,9 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === destinationMenu else { return }
+        guard menu === destinationMenu, let automatic = commands[.useFrontPresentation] else { return }
         menu.removeAllItems()
-        let automatic = action("Use Front Presentation", #selector(useFrontPresentation))
         automatic.state = pinnedDestination == nil ? .on : .off
         menu.addItem(automatic)
         menu.addItem(.separator())
@@ -135,19 +133,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showQuickNote() {
         if quickNote == nil {
-            quickNote = QuickNote { [weak self] text in self?.capture(.text(text)) ?? false }
+            quickNote = QuickNote { [weak self] text in
+                guard let self, self.capture(.text(text)) else { return .failed }
+                return .captured(restoreFocus: !self.foregroundEnabled)
+            }
         }
         quickNote?.show()
+    }
+
+    @objc private func showShortcutSettings() {
+        if shortcutSettings == nil {
+            shortcutSettings = ShortcutSettings(shortcuts: shortcuts) { [weak self] in self?.refreshShortcutLabels() }
+        }
+        shortcutSettings?.show()
+    }
+
+    @objc private func bringKeynoteToFront() {
+        keynoter.bringToFront(preferredApplicationID: pinnedDestination?.applicationID) { [weak self] error in
+            self?.feedback.show(title: "Couldn’t bring Keynote to front", detail: error.localizedDescription, success: false)
+        }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
 
     private var timestampsEnabled: Bool { UserDefaults.standard.bool(forKey: Self.timestampPreference) }
+    private var foregroundEnabled: Bool { UserDefaults.standard.bool(forKey: Self.foregroundPreference) }
 
     @objc private func toggleTimestamp() {
         let enabled = !timestampsEnabled
         UserDefaults.standard.set(enabled, forKey: Self.timestampPreference)
-        timestampItem.state = enabled ? .on : .off
+        commands[.timestamp]?.state = enabled ? .on : .off
+    }
+
+    @objc private func toggleForeground() {
+        let enabled = !foregroundEnabled
+        UserDefaults.standard.set(enabled, forKey: Self.foregroundPreference)
+        commands[.activateAfterCapture]?.state = enabled ? .on : .off
     }
 
     private func capture(_ payload: CapturePayload) -> Bool {
@@ -159,6 +180,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let target = "\(receipt.presentation) · Slide \(receipt.slide)"
             lastCapture.title = "Last: \(target)"
             feedback.show(title: "Slide appended", detail: target, success: true)
+            if foregroundEnabled {
+                // Let Quick Note close before activating Keynote.
+                DispatchQueue.main.async { [weak self] in
+                    self?.keynoter.bringToFront(preferredApplicationID: receipt.applicationID, requirePreferred: true) { error in
+                        self?.feedback.show(title: "Slide appended, but Keynote couldn’t come forward",
+                                            detail: error.localizedDescription, success: false)
+                    }
+                }
+            }
             return true
         } catch {
             reportFailure(error)
@@ -171,8 +201,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         feedback.show(title: "Didn’t capture a slide", detail: error.localizedDescription, success: false)
     }
 
-    private func action(_ title: String, _ selector: Selector, key: String = "") -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
+    private func command(_ command: ShortcutCommand, _ selector: Selector) -> NSMenuItem {
+        let item = action(command.title, selector)
+        commands[command] = item
+        return item
+    }
+
+    private func perform(_ command: ShortcutCommand) {
+        guard let item = commands[command], let selector = item.action else { return }
+        NSApp.sendAction(selector, to: self, from: item)
+    }
+
+    private func refreshShortcutLabels() {
+        for (command, item) in commands {
+            let shortcut = shortcuts.isActive(command) ? shortcuts.shortcut(for: command) : nil
+            item.keyEquivalent = shortcut?.key ?? ""
+            item.keyEquivalentModifierMask = shortcut?.modifiers ?? []
+        }
+        let captureKey = shortcuts.isActive(.capture) ? shortcuts.shortcut(for: .capture)?.display : nil
+        statusItem.button?.toolTip = captureKey.map { "Keynote Capture — \($0)" } ?? "Keynote Capture"
+    }
+
+    private func action(_ title: String, _ selector: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
         item.target = self
         return item
     }

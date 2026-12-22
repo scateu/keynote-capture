@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 
 enum TestFailure: Error, CustomStringConvertible {
     case failed(String)
@@ -19,9 +20,10 @@ enum CaptureTests {
             try testClipboard()
             try testLayout()
             try testCaptureRouting()
+            try testShortcuts()
             let script = try KeynoteScript(url: captureURL)
             try expect(try script.call("probe").stringValue == "ready", "Could not invoke compiled script from Swift.")
-            print("PASS: clipboard, layout, full text and image routing, and compiled AppleScript bridge")
+            print("PASS: clipboard, layout, full text and image routing, shortcut preferences, and compiled AppleScript bridge")
             if args.count == 4 {
                 try testKeynote(captureURL: captureURL, fixtureURL: URL(fileURLWithPath: args[2]), applicationID: args[3])
                 print("PASS: Keynote verified editable text, full oversized captures, images, and pinned destinations")
@@ -34,6 +36,33 @@ enum CaptureTests {
 
     private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
         if try !condition() { throw TestFailure.failed(message) }
+    }
+
+    private static func testShortcuts() throws {
+        let suite = "keynote-capture-tests-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw TestFailure.failed("Could not create test preferences.") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var preferences = ShortcutPreferences(defaults: defaults)
+        try expect(preferences[.capture]?.display == "⌃⌥⌘K", "The capture shortcut default changed.")
+        try expect(preferences[.quickNote]?.display == "⌃⌥⌘N", "Quick Note should have its own default shortcut.")
+        try expect(preferences[.bringKeynote] == nil, "Bring Keynote to Front should be unassigned by default.")
+
+        let custom = KeyboardShortcut(keyCode: UInt16(kVK_ANSI_B), key: "b", modifiers: [.command, .shift, .capsLock])
+        let sameKeys = KeyboardShortcut(keyCode: UInt16(kVK_ANSI_B), key: "B", modifiers: [.command, .shift])
+        let unsafe = KeyboardShortcut(keyCode: UInt16(kVK_ANSI_C), key: "c", modifiers: [.command])
+        try expect(custom.isSupported && custom.display == "⇧⌘B", "Only shortcut modifiers should affect the display.")
+        try expect(!unsafe.isSupported, "A global shortcut should not swallow basic editing commands.")
+        preferences[.bringKeynote] = custom
+        preferences[.quickNote] = nil
+
+        var reloaded = ShortcutPreferences(defaults: defaults)
+        try expect(reloaded[.quickNote] == nil, "Clearing a default shortcut should survive relaunch.")
+        try expect(reloaded[.bringKeynote]?.matches(custom) == true, "A custom shortcut wasn't saved.")
+        try expect(reloaded.conflict(for: sameKeys, excluding: .capture) == .bringKeynote, "Duplicate physical shortcuts weren't recognized.")
+        try expect(reloaded.conflict(for: sameKeys, excluding: .bringKeynote) == nil, "Re-recording the same shortcut isn't a duplicate.")
+        reloaded.restoreDefaults()
+        let restored = ShortcutPreferences(defaults: defaults)
+        try expect(restored[.quickNote]?.display == "⌃⌥⌘N" && restored[.bringKeynote] == nil, "Restore Defaults did not remove the overrides.")
     }
 
     private static func imageFixture() -> CGImage {

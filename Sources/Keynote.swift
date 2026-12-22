@@ -76,11 +76,12 @@ final class KeynoteCapture {
     }
 
     struct Receipt {
+        let applicationID: String
         let presentation: String
         let slide: Int
     }
 
-    private static let bundleIDs: Set<String> = ["com.apple.iWork.Keynote", "com.apple.Keynote"]
+    private static let bundleIDs = ["com.apple.Keynote", "com.apple.iWork.Keynote"]
     private let scriptURL: URL?
     private var loadedScript: KeynoteScript?
 
@@ -101,6 +102,32 @@ final class KeynoteCapture {
         return candidates.compactMap { app in
             guard let id = app.bundleIdentifier, Self.bundleIDs.contains(id), !app.isTerminated, seen.insert(id).inserted else { return nil }
             return id
+        }
+    }
+
+    /// Foregrounding is separate from appending: failure here never rolls back a slide.
+    func bringToFront(preferredApplicationID: String? = nil, requirePreferred: Bool = false,
+                      onFailure: @escaping (Error) -> Void) {
+        let workspace = NSWorkspace.shared
+        let running = runningKeynotes()
+        let priority = preferredApplicationID.map { [$0] } ?? []
+        let ids = requirePreferred ? priority.filter { running.contains($0) }
+            : priority.filter { running.contains($0) } + running + Self.bundleIDs
+        let url = ids.lazy.compactMap { id in
+            NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.bundleURL
+                ?? workspace.urlForApplication(withBundleIdentifier: id)
+        }.first
+        guard let url else {
+            let message = requirePreferred ? "The Keynote app used for this capture is no longer running." : "Keynote isn’t installed."
+            onFailure(CaptureFailure.automation(message))
+            return
+        }
+        // Launch Services can foreground an already-running app even when the helper is in the background.
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        config.addsToRecentItems = false
+        workspace.openApplication(at: url, configuration: config) { _, error in
+            if let error { DispatchQueue.main.async { onFailure(error) } }
         }
     }
 
@@ -223,6 +250,6 @@ final class KeynoteCapture {
             + [NSAppleEventDescriptor(string: fontName), timestampSpec, formatting]
         let result = try script.call("appendcapture", arguments)
         guard result.int32Value > 0 else { throw CaptureFailure.invalidResponse }
-        return Receipt(presentation: name, slide: Int(result.int32Value))
+        return Receipt(applicationID: applicationID, presentation: name, slide: Int(result.int32Value))
     }
 }

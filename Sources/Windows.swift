@@ -73,13 +73,16 @@ final class FeedbackPanel {
 }
 
 final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
+    enum CaptureResult { case failed, captured(restoreFocus: Bool) }
+
     private let window: NSPanel
     private let editor = NSTextView()
     private let submit = NSButton(title: "Append Slide", target: nil, action: nil)
-    private let capture: (String) -> Bool
+    private let capture: (String) -> CaptureResult
     private var previousApp: NSRunningApplication?
+    private var restoreFocusOnClose = true
 
-    init(capture: @escaping (String) -> Bool) {
+    init(capture: @escaping (String) -> CaptureResult) {
         self.capture = capture
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 488, height: 278),
                          styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
@@ -164,12 +167,21 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if NSApp.isActive { previousApp?.activate(options: []) }
+        if restoreFocusOnClose, NSApp.isActive {
+            if #available(macOS 14.0, *), let previousApp {
+                NSApp.yieldActivation(to: previousApp)
+                previousApp.activate(from: .current, options: [])
+            } else {
+                previousApp?.activate(options: [.activateIgnoringOtherApps])
+            }
+        }
         previousApp = nil
+        restoreFocusOnClose = true
     }
 
     @objc private func appendNote() {
-        guard let text = Clipboard.clean(editor.string), capture(text) else { return }
+        guard let text = Clipboard.clean(editor.string), case .captured(let restoreFocus) = capture(text) else { return }
+        restoreFocusOnClose = restoreFocus
         editor.string = ""
         submit.isEnabled = false
         window.performClose(nil)

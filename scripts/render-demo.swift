@@ -95,7 +95,7 @@ private enum Scene: Int, CaseIterable {
         case .plain: "Editable Menlo · 0 pt before paragraphs · no shortening"
         case .rich: "Editable Helvetica at one size · 0 pt before paragraphs · original text colors"
         case .terminal: "Editable Menlo keeps syntax colors, indentation, and the dark pane background."
-        case .note: "Open Quick Note from the menu bar. Press ⌘↩ to append the full, editable note."
+        case .note: "Open Quick Note with ⌃⌥⌘N. Press ⌘↩ to append the full, editable note."
         }
     }
 
@@ -188,32 +188,33 @@ private func window(_ c: Canvas, x: CGFloat, title: String, detail: String = "")
 private func setupMenu(_ c: Canvas, moment: Moment) {
     c.box(67, 220, 382, 209, 0xE8ECF7, radius: 10)
     c.box(68, 219, 380, 207, white, radius: 9)
-    c.label("Capture Clipboard", 99, 232, 15, ink)
-    c.label("⌃⌥⌘K", 431, 232, 14, muted, right: true)
-    c.label("Capture Clipboard as Terminal Text", 99, 256, 15, ink)
-    c.label("Quick Note…", 99, 280, 15, ink)
-    c.box(83, 305, 349, 1, ruler)
-    c.box(76, 312, 364, 28, 0xECE9FF, radius: 5)
-    c.label("Destination", 99, 316, 15, violet, weight: .semibold)
+    c.label("Capture Clipboard", 99, 228, 15, ink)
+    c.label("⌃⌥⌘K", 431, 228, 14, muted, right: true)
+    c.label("Capture Clipboard as Mono Text", 99, 250, 15, ink)
+    c.label("Quick Note…", 99, 272, 15, ink)
+    c.label("⌃⌥⌘N", 431, 272, 14, muted, right: true)
+    c.label("Bring Keynote to Front", 99, 294, 15, ink)
+    c.box(83, 317, 349, 1, ruler)
+    c.box(76, 321, 364, 26, 0xECE9FF, radius: 5)
+    c.label("Destination", 99, 324, 15, violet, weight: .semibold)
     if moment.timestampOn {
-        c.label("Idea Inbox  ›", 428, 317, 14, violet, right: true)
-        c.label("Add Capture Timestamp", 99, 347, 15, ink)
-        c.check(81, 352, violet)
-        c.box(83, 375, 349, 1, ruler)
-        c.label("Quit Keynote Capture", 99, 387, 15, ink)
-        c.label("⌘Q", 431, 388, 14, muted, right: true)
+        c.label("Idea Inbox  ›", 428, 325, 14, violet, right: true)
+        c.label("Add Capture Timestamp", 99, 351, 15, ink)
+        c.check(81, 356, violet)
+        c.label("Bring Keynote to Front After Capture", 99, 373, 15, ink)
+        c.label("Keyboard Shortcuts…", 99, 395, 15, ink)
     } else {
-        c.label("⌄", 428, 313, 18, violet, right: true)
-        c.box(94, 346, 1, 66, ruler)
-        c.label("Use Front Presentation", 122, 345, 14, ink)
-        c.box(103, 368, 337, 23, 0xF4F2FF, radius: 5)
-        c.label("Idea Inbox", 122, 369, 14, violet, weight: .semibold)
-        c.label("Weekly Review", 122, 393, 14, ink)
+        c.label("⌄", 428, 321, 18, violet, right: true)
+        c.box(94, 352, 1, 66, ruler)
+        c.label("Use Front Presentation", 122, 351, 14, ink)
+        c.box(103, 374, 337, 23, 0xF4F2FF, radius: 5)
+        c.label("Idea Inbox", 122, 375, 14, violet, weight: .semibold)
+        c.label("Weekly Review", 122, 399, 14, ink)
         if moment.hasPin {
-            c.check(107, 375, violet)
-            c.label("PINNED", 428, 373, 10, violet, weight: .semibold, tracking: 1, right: true)
+            c.check(107, 381, violet)
+            c.label("PINNED", 428, 379, 10, violet, weight: .semibold, tracking: 1, right: true)
         } else {
-            c.check(107, 351, violet)
+            c.check(107, 357, violet)
         }
     }
 }
@@ -243,7 +244,7 @@ private func sourceWindow(_ c: Canvas, scene: Scene, moment: Moment) {
         c.box(69, 221, 382, 153, terminal, radius: 8)
         c.label("$ cat greeting.swift", 87, 235, 14, 0xB3C2D9, font: mono(14))
         code(c, x: 87, y: 264, size: 19)
-        c.label("Menu override: Capture Clipboard as Terminal Text", 70, 389, 13, muted)
+        c.label("Menu override: Capture Clipboard as Mono Text", 70, 389, 13, muted)
     case .note:
         c.label("Write an idea directly into the capture window.", 71, 219, 14, muted)
         c.box(70, 247, 380, 120, 0xC6BDFE, radius: 8)

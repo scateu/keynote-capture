@@ -1,6 +1,6 @@
 # Keynote Capture
 
-A standalone macOS menu bar app for turning the clipboard into a new slide in an open Keynote presentation. It works while you’re in another app, and doesn’t change the clipboard or switch you to Keynote.
+A standalone macOS menu bar app for turning the clipboard into a new slide in an open Keynote presentation. It never changes your clipboard and leaves you in your current app by default.
 
 ## Demo
 
@@ -31,14 +31,24 @@ You can copy the built app to Applications and launch it from there instead. It 
 
 The helper appends one slide at the end using a blank layout from the presentation’s theme, with no title, body, or media placeholders. It recognizes blank layouts regardless of their language or name. If a custom theme has no blank layout, add an empty layout in Keynote and try again; no slide is added in the meantime.
 
-To type an idea directly, choose **Quick Note…** and press **Command–Return** to append it. A failed capture leaves the draft intact.
+To type an idea directly, press **Control–Option–Command–N** or choose **Quick Note…**. Press **Command–Return** to append it. A failed capture leaves the draft intact.
 
 - **Images:** An actual clipboard image (including a copied local image file from Finder) takes priority over text. One image is added, centered and scaled to fit without stretching. Copying an image URL alone won’t download it.
 - **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept without adding extra space before paragraphs. Long captures aren’t shortened or moved into presenter notes. The text box may extend past the slide so you can resize it by hand.
 - **Rich text and HTML:** Editable Helvetica at one size per slide, with **0 pt Before Paragraph**. Foreground colors from RTF and inline HTML styling are kept. Web headings, paragraphs, line breaks, and lists remain readable; embedded media is discarded and remote resources aren’t fetched.
-- **Terminal.app:** Use Terminal’s regular **Copy** command to include formatting. Terminal captures are editable Menlo text that keeps indentation, syntax colors, and the pane background. Inline background highlights aren’t transferred. Terminal is detected when possible; choose **Capture Clipboard as Terminal Text** to force this treatment. A plain-text copy doesn’t contain the original colors.
+- **Terminal.app:** Use Terminal’s regular **Copy** command to include formatting. Terminal captures are editable Menlo text that keeps indentation, syntax colors, and the pane background. Inline background highlights aren’t transferred. Terminal is detected when possible; choose **Capture Clipboard as Mono Text** to apply the same formatting to text from any app. A plain-text copy doesn’t contain the original colors.
 
 Keynote may briefly open a temporary formatting slide for text captures. For colored captures, the temporary file contains the formatted slide preview. The file is removed after capture, and the helper never rewrites your clipboard.
+
+## Keyboard shortcuts
+
+Open **Keyboard Shortcuts…** from the menu bar to assign, change, or clear global shortcuts for the app’s menu commands, including **Use Front Presentation** in the **Destination** submenu. Individual presentations are selected from the live menu and don’t have shortcut rows.
+
+Click a shortcut or **Record…**, then press a key with at least two of **Control**, **Option**, **Shift**, and **Command**. Changes save immediately. The dialog rejects duplicate or unavailable shortcuts without replacing the current binding. **Restore Defaults** resets capture to **⌃⌥⌘K**, Quick Note to **⌃⌥⌘N**, and clears the other bindings. **⌘↩** still submits the note from inside the Quick Note window.
+
+## Bring Keynote forward
+
+Choose **Bring Keynote to Front** to switch to Keynote without capturing anything. Enable **Bring Keynote to Front After Capture** to switch to the Keynote app that received the slide after a successful clipboard capture or Quick Note. This option is off by default, is saved across launches, and does not change which presentation receives the capture.
 
 ## Pin a destination
 
