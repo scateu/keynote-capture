@@ -1,0 +1,33 @@
+# Building Keynote Capture
+
+## Prerequisites
+
+- macOS 13 or later.
+- Apple Command Line Tools, available with `xcode-select --install`, or Xcode. Check your selected toolchain with `xcrun swiftc --version`.
+- Keynote is needed to use the app and run the integration test, but not to compile it.
+
+## Build, run, and install
+
+In the project directory:
+
+```sh
+make
+open '.build/Keynote Capture.app'
+```
+
+`make run` does both steps. The Makefile compiles the Swift sources and the Keynote AppleScript, bundles them in `Keynote Capture.app`, and signs it locally. There are no third-party dependencies or Xcode project files to configure.
+
+- For everyday use, quit any running copy of the helper, copy the app from `.build` to Applications, then open that copy. No terminal or background build process is needed once the app has been built.
+- Builds target the Mac’s native architecture and use ad-hoc signing by default. They aren’t notarized distribution builds. Use `make clean` before rebuilding with a different `ARCH` or `SIGN_IDENTITY`; it removes only the generated `.build` directory.
+- On the first capture, allow **Keynote Capture** to control Keynote. If denied, use **System Settings → Privacy & Security → Automation**. Quit the old copy before opening a rebuilt app so you don’t keep using the previous menu bar process.
+
+## Tests
+
+```sh
+make test
+make test-keynote
+```
+
+Run the tests from a macOS login session so they can access a private test pasteboard. `make test` checks clipboard formats, slide geometry, timestamp formatting, and the compiled AppleScript bridge; it does not open Keynote or touch the general clipboard.
+
+`make test-keynote` also requires Automation permission for the test runner. It creates a new disposable Keynote document, verifies that captures use a blank layout, checks slide order and contents, and tests both enabled and disabled timestamps. The test closes only the document it created. If your installed Keynote uses the original bundle ID, run `make test-keynote KEYNOTE_ID=com.apple.iWork.Keynote`.
