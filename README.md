@@ -2,6 +2,8 @@
 
 A standalone macOS menu bar app for turning the clipboard into a new slide in an open Keynote presentation. It never changes your clipboard and leaves you in your current app by default.
 
+<img src="docs/assets/keynote-capture-screen-recording.gif" alt="32-second screen recording showing Quick Note, editable web and Terminal text captures, the menu bar controls, and screenshot capture into Keynote">
+
 ## Demo
 
 ### Illustrated walkthrough
@@ -22,7 +24,7 @@ Type a note and append it as an editable slide.
 
 <img src="docs/assets/keynote-capture-live-demo.gif" alt="Live demo of typing a Quick Note and appending it as an editable Keynote slide">
 
-The live recordings show an earlier version. See [Keyboard shortcuts](#keyboard-shortcuts) for the current defaults.
+Shortcuts shown in the recordings may differ from the current defaults. See [Keyboard shortcuts](#keyboard-shortcuts).
 
 ## Download
 
