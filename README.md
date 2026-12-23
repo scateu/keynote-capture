@@ -8,7 +8,10 @@ A standalone macOS menu bar app for turning the clipboard into a new slide in an
 
 The GIF is an illustrated walkthrough, not a screen recording. It shows five ways to append a blank-layout slide to a pinned deck: capture a clipboard image, plain text, rich text from a web page, or Terminal output, or type a Quick Note. All text stays editable, including Terminal output with its syntax colors and pane background. The optional timestamp appears in the bottom-right corner.
 
-[Watch the 6-second live demo](docs/assets/keynote-capture-live-demo.gif): Quick Note appends an editable slide to an open Keynote presentation. This separate GIF uses footage of the actual app windows.
+### Live demos
+
+- [Terminal → Keynote (7.5 seconds)](docs/assets/keynote-capture-terminal-demo.gif): Start with Keynote hidden, copy a styled snippet in Terminal using `pbcopy`, and choose **Capture Clipboard as Mono Text** from the menu. With **Bring Keynote to Front After Capture** enabled, Keynote comes forward and shows the new slide with editable code.
+- [Quick Note (6 seconds)](docs/assets/keynote-capture-live-demo.gif): Type a note and append it as an editable slide in Keynote.
 
 ## Download
 
