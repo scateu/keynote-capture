@@ -4,14 +4,10 @@ A standalone macOS menu bar app for turning the clipboard into a new slide in an
 
 ## Demo
 
-![Illustrated walkthrough showing how to pin a Keynote deck, enable timestamps, and append an image, plain text, rich text, Terminal output, and a Quick Note.](docs/assets/keynote-capture-demo.gif)
-
-The GIF is an illustrated walkthrough, not a screen recording. It shows five ways to append a blank-layout slide to a pinned deck: capture a clipboard image, plain text, rich text from a web page, or Terminal output, or type a Quick Note. All text stays editable, including Terminal output with its syntax colors and pane background. The optional timestamp appears in the bottom-right corner.
-
-### Live demos
-
-- [Terminal → Keynote (7.5 seconds)](docs/assets/keynote-capture-terminal-demo.gif): Start with Keynote hidden, copy a styled snippet in Terminal using `pbcopy`, and choose **Capture Clipboard as Mono Text** from the menu. With **Bring Keynote to Front After Capture** enabled, Keynote comes forward and shows the new slide with editable code.
-- [Quick Note (6 seconds)](docs/assets/keynote-capture-live-demo.gif): Type a note and append it as an editable slide in Keynote.
+| Illustrated walkthrough | Live: Terminal → Keynote (7.5 s) | Live: Quick Note (6 s) |
+| --- | --- | --- |
+| <img src="docs/assets/keynote-capture-demo.gif" width="300" alt="Illustrated walkthrough of pinning a deck, enabling timestamps, and capturing images, plain text, rich text, Terminal output, and Quick Notes"> | <img src="docs/assets/keynote-capture-terminal-demo.gif" width="300" alt="Live demo of copying styled Terminal output, using the capture menu, and bringing Keynote forward with a new editable slide"> | <img src="docs/assets/keynote-capture-live-demo.gif" width="300" alt="Live demo of typing a Quick Note and appending it as an editable Keynote slide"> |
+| Pin a deck, add optional timestamps, and see five ways to capture to a blank-layout slide. | Copy styled code with `pbcopy`, then choose **Capture Clipboard as Mono Text**. With **Bring Keynote to Front After Capture** on, Keynote comes forward with the new slide. | Type a note and append it as an editable slide. |
 
 ## Download
 
