@@ -26,6 +26,16 @@ Type a note and append it as an editable slide.
 
 Download the universal `.dmg` from [GitHub Releases](https://github.com/scateu/keynote-capture/releases), then drag **Keynote Capture** into **Applications**. The universal build runs on Apple silicon and Intel Macs with macOS 13 or later. Release builds are signed ad hoc, not Developer ID–signed or notarized, so macOS may block a downloaded copy by default. You can also build it locally using the instructions below.
 
+### If macOS blocks the first launch
+
+Only proceed if you trust the download and have verified the DMG against the release’s SHA-256 checksum. After copying the app to **Applications**, run this in Terminal, then open the app again:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Keynote Capture.app"
+```
+
+This removes quarantine from this copy only. You’ll still need to allow Keynote Capture to control Keynote when macOS asks on the first capture.
+
 ## Build and run
 
 Requires macOS 13 or later, Keynote for capture, and Apple’s Command Line Tools (or Xcode) for building. No third-party dependencies.
