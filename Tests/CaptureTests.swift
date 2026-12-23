@@ -21,9 +21,11 @@ enum CaptureTests {
             try testLayout()
             try testCaptureRouting()
             try testShortcuts()
+            try testQuickNoteDestination()
+            try testQuickNoteWorker(captureURL: captureURL)
             let script = try KeynoteScript(url: captureURL)
             try expect(try script.call("probe").stringValue == "ready", "Could not invoke compiled script from Swift.")
-            print("PASS: clipboard, layout, full text and image routing, shortcut preferences, and compiled AppleScript bridge")
+            print("PASS: clipboard, layout, full text and image routing, shortcuts, Quick Note destinations and worker, and compiled AppleScript bridge")
             if args.count == 4 {
                 try testKeynote(captureURL: captureURL, fixtureURL: URL(fileURLWithPath: args[2]), applicationID: args[3])
                 print("PASS: Keynote verified editable text, full oversized captures, images, and pinned destinations")
@@ -71,6 +73,57 @@ enum CaptureTests {
         context.setFillColor(CGColor(red: 0.15, green: 0.4, blue: 0.95, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: 30, height: 60))
         return context.makeImage()!
+    }
+
+    private static func testQuickNoteDestination() throws {
+        typealias Deck = KeynoteCapture.Destination
+        let suite = "keynote-quick-note-tests-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw TestFailure.failed("Could not create test preferences.") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keynote = "com.apple.Keynote"
+        let original = Deck(applicationID: keynote, documentID: "1", name: "Notes", path: "/a/Notes.key")
+        let sameName = Deck(applicationID: keynote, documentID: "2", name: "Notes", path: "/b/Notes.key")
+        let reopened = Deck(applicationID: keynote, documentID: "3", name: "Notes", path: original.path)
+        let wrongApp = Deck(applicationID: "com.apple.iWork.Keynote", documentID: "1", name: "Notes", path: original.path)
+        let unsaved = Deck(applicationID: keynote, documentID: "4", name: "Untitled", path: nil)
+
+        var preference = QuickNoteDestinationPreference(defaults: defaults)
+        try expect(preference.remembered == nil, "Quick Note should follow the menu bar by default.")
+        preference.remember(QuickNoteDestination(original))
+        try expect(preference.remembered?.resolve(in: [sameName, original])?.identifies(original) == true,
+                   "Quick Note did not retain the live document when another opened.")
+        let restored = QuickNoteDestinationPreference(defaults: defaults)
+        try expect(restored.remembered?.resolve(in: [sameName, reopened])?.identifies(reopened) == true,
+                   "Quick Note did not restore a saved deck by path after its ID changed.")
+        try expect(restored.remembered?.resolve(in: [sameName, wrongApp]) == nil,
+                   "Quick Note redirected to a different deck or app when its saved deck wasn't open.")
+        try expect(restored.remembered?.resolve(in: [original, reopened]) == nil,
+                   "A restored choice should not guess which duplicate path to use.")
+        try expect(Set(Deck.menuTitles(for: [original, sameName])).count == 2,
+                   "Identical titles should be distinguishable in destination menus.")
+
+        preference.remember(QuickNoteDestination(unsaved))
+        try expect(preference.remembered?.resolve(in: [unsaved])?.identifies(unsaved) == true,
+                   "An unsaved presentation should be remembered in the current session.")
+        try expect(QuickNoteDestinationPreference(defaults: defaults).remembered == nil,
+                   "An unsaved presentation should not persist between sessions.")
+        preference.remember(QuickNoteDestination(original))
+        preference.remember(nil)
+        try expect(QuickNoteDestinationPreference(defaults: defaults).remembered == nil,
+                   "Returning to the menu bar destination did not clear the override.")
+    }
+
+    private static func testQuickNoteWorker(captureURL: URL) throws {
+        let executable = captureURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("MacOS/Keynote Capture")
+        let closed = KeynoteCapture.Destination(applicationID: "local.keynote-helper.capture-tests.not-running",
+                                                documentID: "1", name: "Unavailable Test Deck", path: nil)
+        let request = QuickNoteJob.Request(text: String(repeating: "完整草稿 📝\n", count: 10_000),
+                                           selection: nil, menuBarPin: closed, timestamp: nil)
+        let outcome = try QuickNoteJob.run(request, executable: executable)
+        guard case .failed(let reason) = outcome else { throw TestFailure.failed("The worker captured into a closed deck.") }
+        try expect(reason == CaptureFailure.pinnedPresentationUnavailable(closed.name).localizedDescription,
+                   "The worker did not return Keynote’s specific failure: \(reason)")
     }
 
     private static let terminalExample = "    git status 🧪\n        error: failed"

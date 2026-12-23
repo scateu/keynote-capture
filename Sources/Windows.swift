@@ -1,10 +1,12 @@
 import AppKit
 
 final class FeedbackPanel {
+    enum Corner { case topLeft, topRight }
+
     private var panel: NSPanel?
     private var dismiss: DispatchWorkItem?
 
-    func show(title: String, detail: String, success: Bool) {
+    func show(title: String, detail: String, success: Bool, corner: Corner = .topRight) {
         dismiss?.cancel()
         panel?.orderOut(nil)
         let width: CGFloat = 338
@@ -59,7 +61,8 @@ final class FeedbackPanel {
         hud.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient, .ignoresCycle]
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
-            hud.setFrameOrigin(NSPoint(x: visible.maxX - width - 16, y: visible.maxY - height - 12))
+            let left = corner == .topLeft ? visible.minX + 16 : visible.maxX - width - 16
+            hud.setFrameOrigin(NSPoint(x: left, y: visible.maxY - height - 12))
         }
         panel = hud
         hud.orderFrontRegardless()
@@ -73,30 +76,56 @@ final class FeedbackPanel {
 }
 
 final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
-    enum CaptureResult { case failed, captured(restoreFocus: Bool) }
+    typealias Capture = (String, QuickNoteDestination?, @escaping (QuickNoteJob.Outcome) -> Void) -> Void
 
+    private typealias Destination = KeynoteCapture.Destination
     private let window: NSPanel
     private let editor = NSTextView()
     private let submit = NSButton(title: "Append Slide", target: nil, action: nil)
-    private let capture: (String) -> CaptureResult
+    private let destinationPicker = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let destinationStatus = NSTextField(labelWithString: "")
+    private let listDestinations: () throws -> [Destination]
+    private let menuBarDestination: () -> Destination?
+    private let capture: Capture
+    private var preference: QuickNoteDestinationPreference
+    private var selection: QuickNoteDestination?
+    private var open: [Destination] = []
+    private var listError: Error?
     private var previousApp: NSRunningApplication?
-    private var restoreFocusOnClose = true
+    private var saving = false
+    private var restoredDraft = false
 
-    init(capture: @escaping (String) -> CaptureResult) {
+    init(listDestinations: @escaping () throws -> [KeynoteCapture.Destination],
+         menuBarDestination: @escaping () -> KeynoteCapture.Destination?,
+         preference: QuickNoteDestinationPreference = .init(),
+         capture: @escaping Capture) {
+        self.listDestinations = listDestinations
+        self.menuBarDestination = menuBarDestination
+        self.preference = preference
         self.capture = capture
-        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 488, height: 278),
+        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 488, height: 302),
                          styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
         super.init()
         window.title = "Quick Note · Keynote Capture"
-        window.minSize = NSSize(width: 390, height: 230)
+        window.minSize = NSSize(width: 390, height: 254)
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
         window.delegate = self
         window.center()
 
-        let hint = NSTextField(labelWithString: "Append an idea to the end of the front presentation.")
-        hint.textColor = .secondaryLabelColor
-        hint.font = .systemFont(ofSize: 12)
+        let destinationLabel = NSTextField(labelWithString: "Destination:")
+        destinationLabel.setContentHuggingPriority(.required, for: .horizontal)
+        destinationPicker.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        destinationPicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        destinationPicker.lineBreakMode = .byTruncatingTail
+        destinationPicker.setAccessibilityLabel("Destination presentation")
+        destinationPicker.autoenablesItems = false
+        destinationPicker.target = self
+        destinationPicker.action = #selector(destinationChanged)
+        NotificationCenter.default.addObserver(self, selector: #selector(destinationMenuWillOpen),
+                                               name: NSPopUpButton.willPopUpNotification, object: destinationPicker)
+        destinationStatus.font = .systemFont(ofSize: 12)
+        destinationStatus.lineBreakMode = .byTruncatingTail
         let scroll = NSScrollView()
         scroll.borderType = .bezelBorder
         scroll.hasVerticalScroller = true
@@ -129,18 +158,24 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
         let content = NSView()
         window.contentView = content
-        for view in [hint, scroll, keyboardHint, submit] as [NSView] {
+        for view in [destinationLabel, destinationPicker, destinationStatus, scroll, keyboardHint, submit] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            hint.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            hint.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            scroll.leadingAnchor.constraint(equalTo: hint.leadingAnchor),
+            destinationLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            destinationLabel.centerYAnchor.constraint(equalTo: destinationPicker.centerYAnchor),
+            destinationPicker.leadingAnchor.constraint(equalTo: destinationLabel.trailingAnchor, constant: 8),
+            destinationPicker.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            destinationPicker.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            destinationStatus.leadingAnchor.constraint(equalTo: destinationLabel.leadingAnchor),
+            destinationStatus.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            destinationStatus.topAnchor.constraint(equalTo: destinationPicker.bottomAnchor, constant: 5),
+            scroll.leadingAnchor.constraint(equalTo: destinationLabel.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            scroll.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 10),
+            scroll.topAnchor.constraint(equalTo: destinationStatus.bottomAnchor, constant: 10),
             scroll.bottomAnchor.constraint(equalTo: submit.topAnchor, constant: -12),
-            keyboardHint.leadingAnchor.constraint(equalTo: hint.leadingAnchor),
+            keyboardHint.leadingAnchor.constraint(equalTo: destinationLabel.leadingAnchor),
             keyboardHint.centerYAnchor.constraint(equalTo: submit.centerYAnchor),
             submit.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
             submit.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14),
@@ -148,6 +183,10 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     func show() {
+        if !saving {
+            if !window.isVisible && editor.string.isEmpty { selection = preference.remembered }
+            refreshDestinations()
+        }
         if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = front
         }
@@ -156,7 +195,92 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
         window.makeFirstResponder(editor)
     }
 
-    func textDidChange(_ notification: Notification) { submit.isEnabled = Clipboard.clean(editor.string) != nil }
+    @objc private func destinationMenuWillOpen(_ notification: Notification) {
+        if !saving { refreshDestinations() }
+    }
+
+    private func refreshDestinations() {
+        do {
+            open = try listDestinations()
+            listError = nil
+        } catch {
+            open = []
+            listError = error
+        }
+
+        rebuildDestinationPicker()
+    }
+
+    private func rebuildDestinationPicker() {
+        destinationPicker.removeAllItems()
+        let menuBarName = menuBarDestination()?.name ?? "Front Presentation"
+        destinationPicker.addItem(withTitle: "Use Menu Bar Destination (\(menuBarName))")
+        destinationPicker.lastItem?.toolTip = "Follow the current Destination in the menu bar."
+        let matched = selection?.resolve(in: open)
+        var selectedItem = destinationPicker.lastItem
+        if let selection, matched == nil {
+            let title = "\(selection.name) (\(listError == nil ? "not open" : "unavailable"))"
+            destinationPicker.addItem(withTitle: title)
+            selectedItem = destinationPicker.lastItem
+        }
+        // Use menu items directly so a real deck can have the same title as a control row.
+        for (title, deck) in zip(Destination.menuTitles(for: open), open) {
+            let row = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            row.representedObject = deck
+            row.toolTip = deck.path
+            destinationPicker.menu?.addItem(row)
+            if matched?.identifies(deck) == true { selectedItem = row }
+        }
+        destinationPicker.select(selectedItem)
+        updateDestinationStatus()
+    }
+
+    @objc private func destinationChanged() {
+        if let deck = destinationPicker.selectedItem?.representedObject as? Destination {
+            selection = QuickNoteDestination(deck)
+        } else if destinationPicker.indexOfSelectedItem == 0 {
+            selection = nil
+        }
+        updateDestinationStatus()
+    }
+
+    private func updateDestinationStatus() {
+        let message: String?
+        if saving {
+            message = "Saving the note to Keynote…"
+        } else if listError != nil {
+            message = "Couldn’t list Keynote presentations. Reopen the dropdown to retry."
+        } else if let selection, selection.resolve(in: open) == nil {
+            message = "Reopen the selected presentation or choose another destination."
+        } else if selection == nil, let pin = menuBarDestination(), !open.contains(where: pin.identifies) {
+            message = "The menu bar’s pinned presentation isn’t open. Choose another destination."
+        } else if open.isEmpty {
+            message = "Open a presentation in Keynote, then reopen the dropdown."
+        } else {
+            message = nil
+        }
+        destinationStatus.stringValue = message ?? (restoredDraft ? "Draft restored. Edit it or try appending again." : "Append an idea as a new slide.")
+        destinationStatus.textColor = message == nil ? .secondaryLabelColor : .labelColor
+        destinationStatus.toolTip = listError?.localizedDescription ?? message
+        updateSubmit()
+    }
+
+    private func updateSubmit() {
+        let hasDestination: Bool
+        if let selection {
+            hasDestination = selection.resolve(in: open) != nil
+        } else if listError != nil {
+            // Let the normal capture path explain an Automation error if listing failed.
+            hasDestination = true
+        } else if let pin = menuBarDestination() {
+            hasDestination = open.contains(where: pin.identifies)
+        } else {
+            hasDestination = !open.isEmpty
+        }
+        submit.isEnabled = !saving && hasDestination && Clipboard.clean(editor.string) != nil
+    }
+
+    func textDidChange(_ notification: Notification) { updateSubmit() }
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) {
@@ -167,7 +291,7 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if restoreFocusOnClose, NSApp.isActive {
+        if NSApp.isActive {
             if #available(macOS 14.0, *), let previousApp {
                 NSApp.yieldActivation(to: previousApp)
                 previousApp.activate(from: .current, options: [])
@@ -176,14 +300,34 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
             }
         }
         previousApp = nil
-        restoreFocusOnClose = true
     }
 
     @objc private func appendNote() {
-        guard let text = Clipboard.clean(editor.string), case .captured(let restoreFocus) = capture(text) else { return }
-        restoreFocusOnClose = restoreFocus
-        editor.string = ""
-        submit.isEnabled = false
+        guard !saving, submit.isEnabled, let text = Clipboard.clean(editor.string) else { return }
+        // Retain the raw draft and selection until Keynote confirms the append.
+        saving = true
+        editor.isEditable = false
+        destinationPicker.isEnabled = false
+        updateDestinationStatus()
         window.performClose(nil)
+        capture(text, selection) { [weak self] outcome in
+            guard let self else { return }
+            self.saving = false
+            self.editor.isEditable = true
+            self.destinationPicker.isEnabled = true
+            switch outcome {
+            case .saved(_, let selection):
+                self.preference.remember(selection)
+                self.selection = selection
+                self.restoredDraft = false
+                self.editor.string = ""
+                self.rebuildDestinationPicker()
+            case .failed:
+                self.restoredDraft = true
+                self.updateDestinationStatus()
+            }
+        }
     }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
 }

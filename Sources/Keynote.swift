@@ -64,7 +64,7 @@ final class KeynoteScript {
 }
 
 final class KeynoteCapture {
-    struct Destination {
+    struct Destination: Codable {
         let applicationID: String
         let documentID: String
         let name: String
@@ -73,9 +73,18 @@ final class KeynoteCapture {
         func identifies(_ other: Self) -> Bool {
             applicationID == other.applicationID && documentID == other.documentID
         }
+
+        static func menuTitles(for open: [Self]) -> [String] {
+            let byName = Dictionary(grouping: open, by: \.name)
+            return open.enumerated().map { index, presentation in
+                guard (byName[presentation.name]?.count ?? 0) > 1 else { return presentation.name }
+                let folder = presentation.path.map { URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent }
+                return "\(presentation.name) — \(folder ?? "Open presentation") (\(index + 1))"
+            }
+        }
     }
 
-    struct Receipt {
+    struct Receipt: Codable {
         let applicationID: String
         let presentation: String
         let slide: Int

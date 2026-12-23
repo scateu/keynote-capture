@@ -45,7 +45,9 @@ You can copy the built app to Applications and launch it from there instead. It 
 
 The helper appends one slide at the end using a blank layout from the presentation’s theme, with no title, body, or media placeholders. It recognizes blank layouts regardless of their language or name. If a custom theme has no blank layout, add an empty layout in Keynote and try again; no slide is added in the meantime.
 
-To type an idea directly, press **Control–Option–Command–N** or choose **Quick Note…**. Press **Command–Return** to append it. A failed capture leaves the draft intact.
+To type an idea directly, press **Control–Option–Command–N** or choose **Quick Note…**. Press **Command–Return** to close the dialog immediately and append in the background. A top-left notification confirms the slide or reports a failure. If it fails, reopen Quick Note to recover the full draft and its destination.
+
+The Quick Note **Destination** dropdown follows the menu bar by default and refreshes its list of open presentations each time you open it. After a successful append, Quick Note remembers your selection without changing where clipboard captures go. Saved decks are remembered across launches; unsaved decks are remembered for the current session. If a remembered deck is closed, reopen it or choose another destination. Choose **Use Menu Bar Destination** to switch back to the shared default on the next append.
 
 - **Images:** An actual clipboard image (including a copied local image file from Finder) takes priority over text. One image is added, centered and scaled to fit without stretching. Copying an image URL alone won’t download it.
 - **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept without adding extra space before paragraphs. Long captures aren’t shortened or moved into presenter notes. The text box may extend past the slide so you can resize it by hand.
@@ -66,7 +68,7 @@ Choose **Bring Keynote to Front** to switch to Keynote without capturing anythin
 
 ## Pin a destination
 
-Open **Destination** and select any open Keynote presentation. The list refreshes each time you open it, so a presentation opened later becomes available without changing your pin. Clipboard captures, Terminal captures, and Quick Notes all use the same destination. If the pinned presentation closes, capture stops rather than redirecting to a different deck. Choose **Use Front Presentation** to unpin. Pins last for the current helper session.
+Open **Destination** and select any open Keynote presentation. The list refreshes each time you open it, so a presentation opened later becomes available without changing your pin. Clipboard captures and Terminal captures use this destination, and Quick Note follows it unless you choose a different presentation in the dialog. If the pinned presentation closes, capture stops rather than redirecting to a different deck. Choose **Use Front Presentation** to unpin. Menu bar pins last for the current helper session.
 
 ## Spelling underlines
 

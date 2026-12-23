@@ -76,13 +76,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func captureTerminalText() { captureFromClipboard(forceTerminal: true) }
 
     private func captureFromClipboard(forceTerminal: Bool) {
-        guard !capturing else { return }
+        guard !capturing else {
+            feedback.show(title: "Capture in progress", detail: "Wait for the current capture to finish, then try again.", success: false)
+            return
+        }
         observeClipboard(frontmost: NSWorkspace.shared.frontmostApplication)
         guard let payload = Clipboard.read(.general, likelyTerminal: clipboardSource?.likelyTerminal == true, forceTerminal: forceTerminal) else {
             reportFailure(CaptureFailure.emptyClipboard)
             return
         }
-        _ = capture(payload)
+        capturing = true
+        defer { capturing = false }
+        do {
+            let receipt = try keynoter.append(payload, timestamp: timestampsEnabled ? Date() : nil, destination: pinnedDestination)
+            reportSuccess(receipt, bringForward: foregroundEnabled)
+        } catch {
+            reportFailure(error)
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -105,11 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if open.isEmpty {
                 menu.addItem(NSMenuItem(title: "No open Keynote presentations", action: nil, keyEquivalent: ""))
             }
-            let byName = Dictionary(grouping: open, by: \.name)
-            for (index, presentation) in open.enumerated() {
-                let folder = presentation.path.map { URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent }
-                let duplicate = (byName[presentation.name]?.count ?? 0) > 1
-                let title = duplicate ? "\(presentation.name) — \(folder ?? "Open presentation") (\(index + 1))" : presentation.name
+            for (title, presentation) in zip(KeynoteCapture.Destination.menuTitles(for: open), open) {
                 let item = action(title, #selector(pinPresentation(_:)))
                 item.representedObject = presentation
                 item.toolTip = presentation.path
@@ -133,9 +139,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showQuickNote() {
         if quickNote == nil {
-            quickNote = QuickNote { [weak self] text in
-                guard let self, self.capture(.text(text)) else { return .failed }
-                return .captured(restoreFocus: !self.foregroundEnabled)
+            quickNote = QuickNote(listDestinations: { [keynoter] in try keynoter.destinations() },
+                                  menuBarDestination: { [weak self] in self?.pinnedDestination }) { [weak self] text, selection, complete in
+                guard let self else { complete(.failed("The helper is closing.")); return }
+                self.submitQuickNote(text, selection: selection, complete: complete)
             }
         }
         quickNote?.show()
@@ -171,29 +178,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         commands[.activateAfterCapture]?.state = enabled ? .on : .off
     }
 
-    private func capture(_ payload: CapturePayload) -> Bool {
-        guard !capturing else { return false }
-        capturing = true
-        defer { capturing = false }
-        do {
-            let receipt = try keynoter.append(payload, timestamp: timestampsEnabled ? Date() : nil, destination: pinnedDestination)
-            let target = "\(receipt.presentation) · Slide \(receipt.slide)"
-            lastCapture.title = "Last: \(target)"
-            feedback.show(title: "Slide appended", detail: target, success: true)
-            if foregroundEnabled {
-                // Let Quick Note close before activating Keynote.
-                DispatchQueue.main.async { [weak self] in
-                    self?.keynoter.bringToFront(preferredApplicationID: receipt.applicationID, requirePreferred: true) { error in
-                        self?.feedback.show(title: "Slide appended, but Keynote couldn’t come forward",
-                                            detail: error.localizedDescription, success: false)
-                    }
-                }
-            }
-            return true
-        } catch {
-            reportFailure(error)
-            return false
+    private func submitQuickNote(_ text: String, selection: QuickNoteDestination?, complete: @escaping (QuickNoteJob.Outcome) -> Void) {
+        guard !capturing else {
+            let reason = "Another capture is in progress."
+            complete(.failed(reason))
+            reportQuickNoteFailure(reason)
+            return
         }
+        capturing = true
+        let bringForward = foregroundEnabled
+        let request = QuickNoteJob.Request(text: text, selection: selection, menuBarPin: pinnedDestination,
+                                           timestamp: timestampsEnabled ? Date() : nil)
+        QuickNoteJob.submit(request) { [weak self] outcome in
+            complete(outcome)
+            guard let self else { return }
+            self.capturing = false
+            switch outcome {
+            case .saved(let receipt, _): self.reportSuccess(receipt, bringForward: bringForward, corner: .topLeft)
+            case .failed(let reason): self.reportQuickNoteFailure(reason)
+            }
+        }
+    }
+
+    private func reportSuccess(_ receipt: KeynoteCapture.Receipt, bringForward: Bool, corner: FeedbackPanel.Corner = .topRight) {
+        let target = "\(receipt.presentation) · Slide \(receipt.slide)"
+        lastCapture.title = "Last: \(target)"
+        feedback.show(title: "Slide appended", detail: target, success: true, corner: corner)
+        if bringForward {
+            keynoter.bringToFront(preferredApplicationID: receipt.applicationID, requirePreferred: true) { [weak self] error in
+                self?.feedback.show(title: "Slide appended, but Keynote couldn’t come forward",
+                                    detail: error.localizedDescription, success: false, corner: corner)
+            }
+        }
+    }
+
+    private func reportQuickNoteFailure(_ reason: String) {
+        lastCapture.title = "Last capture failed"
+        feedback.show(title: "Note wasn’t confirmed — draft kept", detail: reason, success: false, corner: .topLeft)
     }
 
     private func reportFailure(_ error: Error) {
@@ -250,6 +271,11 @@ func symbol(_ name: String, description: String) -> NSImage? {
     let image = NSImage(systemSymbolName: name, accessibilityDescription: description)
     image?.isTemplate = true
     return image
+}
+
+if CommandLine.arguments == [CommandLine.arguments[0], QuickNoteJob.workerArgument] {
+    do { try QuickNoteJob.runWorker(); exit(0) }
+    catch { exit(1) }
 }
 
 let application = NSApplication.shared

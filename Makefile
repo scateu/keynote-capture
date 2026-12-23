@@ -1,7 +1,7 @@
 BUILD_DIR ?= .build
 APP := $(BUILD_DIR)/Keynote Capture.app
 SOURCES := $(wildcard Sources/*.swift)
-CORE := Sources/CapturedText.swift Sources/Clipboard.swift Sources/HotKey.swift Sources/Keynote.swift Sources/SlideLayout.swift Sources/TextSlideTemplate.swift
+CORE := Sources/CapturedText.swift Sources/Clipboard.swift Sources/HotKey.swift Sources/Keynote.swift Sources/QuickNoteDestination.swift Sources/QuickNoteJob.swift Sources/SlideLayout.swift Sources/TextSlideTemplate.swift
 ARCH ?= $(shell uname -m)
 MACOS_MIN ?= 13.0
 SDK := $(shell xcrun --sdk macosx --show-sdk-path)
