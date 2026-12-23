@@ -21,8 +21,10 @@ enum ShortcutCommand: String, CaseIterable {
     var defaultShortcut: KeyboardShortcut? {
         let modifiers: NSEvent.ModifierFlags = [.control, .option, .command]
         switch self {
-        case .capture: return .init(keyCode: UInt16(kVK_ANSI_K), key: "k", modifiers: modifiers)
-        case .quickNote: return .init(keyCode: UInt16(kVK_ANSI_N), key: "n", modifiers: modifiers)
+        case .capture: return .init(keyCode: UInt16(kVK_ANSI_C), key: "c", modifiers: modifiers)
+        case .monoText: return .init(keyCode: UInt16(kVK_ANSI_V), key: "v", modifiers: modifiers.union(.shift))
+        case .quickNote: return .init(keyCode: UInt16(kVK_Space), key: " ", modifiers: modifiers)
+        case .bringKeynote: return .init(keyCode: UInt16(kVK_ANSI_K), key: "k", modifiers: modifiers)
         default: return nil
         }
     }
@@ -30,6 +32,7 @@ enum ShortcutCommand: String, CaseIterable {
 
 struct KeyboardShortcut: Codable {
     private static let allowed: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
+    static let appendQuickNote = Self(keyCode: UInt16(kVK_ANSI_V), key: "v", modifiers: [.control, .option, .command])
     let keyCode: UInt16
     let key: String
     private let flags: UInt
@@ -104,7 +107,10 @@ struct ShortcutPreferences {
     subscript(_ command: ShortcutCommand) -> KeyboardShortcut? {
         get {
             if let value = overrides[command.rawValue] { return value.shortcut }
-            return command.defaultShortcut
+            // Explicit bindings take priority if a newly introduced default uses the same keys.
+            guard let shortcut = command.defaultShortcut,
+                  !overrides.values.contains(where: { $0.shortcut?.matches(shortcut) == true }) else { return nil }
+            return shortcut
         }
         set {
             overrides[command.rawValue] = Override(shortcut: newValue)
@@ -168,12 +174,14 @@ final class GlobalShortcuts {
         unregister(command)
         registrations[command] = registration
         preferences[command] = shortcut
+        resume()
         return nil
     }
 
     func clear(_ command: ShortcutCommand) {
         unregister(command)
         preferences[command] = nil
+        resume()
     }
 
     func restoreDefaults() {

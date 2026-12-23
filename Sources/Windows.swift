@@ -145,13 +145,14 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
         editor.setAccessibilityLabel("Slide text")
         scroll.documentView = editor
 
-        let keyboardHint = NSTextField(labelWithString: "⌘↩ to append · Esc to close")
+        let appendShortcut = KeyboardShortcut.appendQuickNote
+        let keyboardHint = NSTextField(labelWithString: "\(appendShortcut.display) to append · Esc to close")
         keyboardHint.textColor = .secondaryLabelColor
         keyboardHint.font = .systemFont(ofSize: 11)
         submit.bezelStyle = .rounded
-        submit.keyEquivalent = "\r"
-        submit.keyEquivalentModifierMask = [.command]
-        submit.toolTip = "Append Slide (Command–Return)"
+        submit.keyEquivalent = appendShortcut.key
+        submit.keyEquivalentModifierMask = appendShortcut.modifiers
+        submit.toolTip = "Append Slide (\(appendShortcut.display))"
         submit.target = self
         submit.action = #selector(appendNote)
         submit.isEnabled = false
@@ -281,6 +282,13 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) { updateSubmit() }
+
+    func handleGlobalShortcut(_ shortcut: KeyboardShortcut) -> Bool {
+        guard window.isKeyWindow, shortcut.matches(.appendQuickNote) else { return false }
+        // A customized global binding must not steal Append Slide while this editor has focus.
+        appendNote()
+        return true
+    }
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) {

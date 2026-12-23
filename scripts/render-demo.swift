@@ -95,7 +95,7 @@ private enum Scene: Int, CaseIterable {
         case .plain: "Editable Menlo · 0 pt before paragraphs · no shortening"
         case .rich: "Editable Helvetica at one size · 0 pt before paragraphs · original text colors"
         case .terminal: "Editable Menlo keeps syntax colors, indentation, and the dark pane background."
-        case .note: "Open Quick Note with ⌃⌥⌘N. Press ⌘↩ to append the full, editable note."
+        case .note: "Open Quick Note with ⌃⌥⌘Space. Press ⌃⌥⌘V to append the full, editable note."
         }
     }
 
@@ -110,7 +110,13 @@ private enum Scene: Int, CaseIterable {
         }
     }
 
-    var shortcut: String { self == .note ? "⌘↩" : "⌃⌥⌘K" }
+    var shortcut: String {
+        switch self {
+        case .terminal: "⌃⌥⇧⌘V"
+        case .note: "⌃⌥⌘V"
+        default: "⌃⌥⌘C"
+        }
+    }
 }
 
 private enum Moment {
@@ -189,11 +195,13 @@ private func setupMenu(_ c: Canvas, moment: Moment) {
     c.box(67, 220, 382, 209, 0xE8ECF7, radius: 10)
     c.box(68, 219, 380, 207, white, radius: 9)
     c.label("Capture Clipboard", 99, 228, 15, ink)
-    c.label("⌃⌥⌘K", 431, 228, 14, muted, right: true)
+    c.label("⌃⌥⌘C", 431, 228, 14, muted, right: true)
     c.label("Capture Clipboard as Mono Text", 99, 250, 15, ink)
+    c.label("⌃⌥⇧⌘V", 431, 250, 14, muted, right: true)
     c.label("Quick Note…", 99, 272, 15, ink)
-    c.label("⌃⌥⌘N", 431, 272, 14, muted, right: true)
+    c.label("⌃⌥⌘Space", 431, 272, 14, muted, right: true)
     c.label("Bring Keynote to Front", 99, 294, 15, ink)
+    c.label("⌃⌥⌘K", 431, 294, 14, muted, right: true)
     c.box(83, 317, 349, 1, ruler)
     c.box(76, 321, 364, 26, 0xECE9FF, radius: 5)
     c.label("Destination", 99, 324, 15, violet, weight: .semibold)
@@ -253,7 +261,7 @@ private func sourceWindow(_ c: Canvas, scene: Scene, moment: Moment) {
             c.label(noteLines[index], 88, 263 + CGFloat(index) * 29, 20, ink)
         }
         if !moment.landed { c.box(295, 294, 2, 22, violet) }
-        c.label("⌘↩ to append · Esc to close", 71, 401, 13, muted)
+        c.label("⌃⌥⌘V to append · Esc to close", 71, 401, 13, muted)
         c.box(327, 390, 123, 34, moment.sending ? 0x3927AB : violet, radius: 7)
         c.label("Append Slide", 345, 398, 14, white, weight: .semibold)
     }
@@ -356,7 +364,7 @@ private func render(_ scene: Scene, _ moment: Moment) -> CGImage? {
     c.label("02   DESTINATION", 531, 137, 12, 0xABB8D1, weight: .semibold, tracking: 2)
     if scene != .setup {
         c.box(851, 125, 99, 29, moment.sending ? lavender : 0x283552, radius: 7)
-        c.label(scene.shortcut, 900 - (scene == .note ? 15 : 29), 129, 17,
+        c.label(scene.shortcut, 871, 129, 17,
                 moment.sending ? navy : white, weight: .semibold)
     }
     sourceWindow(c, scene: scene, moment: moment)

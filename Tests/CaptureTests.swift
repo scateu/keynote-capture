@@ -45,9 +45,22 @@ enum CaptureTests {
         guard let defaults = UserDefaults(suiteName: suite) else { throw TestFailure.failed("Could not create test preferences.") }
         defer { defaults.removePersistentDomain(forName: suite) }
         var preferences = ShortcutPreferences(defaults: defaults)
-        try expect(preferences[.capture]?.display == "⌃⌥⌘K", "The capture shortcut default changed.")
-        try expect(preferences[.quickNote]?.display == "⌃⌥⌘N", "Quick Note should have its own default shortcut.")
-        try expect(preferences[.bringKeynote] == nil, "Bring Keynote to Front should be unassigned by default.")
+        try expect(preferences[.capture]?.display == "⌃⌥⌘C", "Clipboard capture should use Control–Option–Command–C.")
+        try expect(preferences[.quickNote]?.display == "⌃⌥⌘Space" && preferences[.quickNote]?.keyCode == UInt16(kVK_Space),
+                   "Quick Note should use Control–Option–Command–Space.")
+        try expect(preferences[.bringKeynote]?.display == "⌃⌥⌘K", "Bring Keynote to Front should use Control–Option–Command–K.")
+        try expect(preferences[.activateAfterCapture] == nil, "The automatic foreground toggle should be unbound by default.")
+        let append = KeyboardShortcut.appendQuickNote
+        try expect(append.display == "⌃⌥⌘V" && append.keyCode == UInt16(kVK_ANSI_V), "Append Slide should use the left-hand V shortcut.")
+        try expect(preferences[.monoText]?.display == "⌃⌥⇧⌘V" && preferences[.monoText]?.keyCode == append.keyCode,
+                   "Mono Text should use the shifted V shortcut.")
+        try expect(preferences.conflict(for: append, excluding: .quickNote) == nil, "A global default steals Append Slide.")
+
+        // An upgrade should keep a user's explicit legacy Capture Clipboard binding on K.
+        preferences[.capture] = ShortcutCommand.bringKeynote.defaultShortcut
+        let upgraded = ShortcutPreferences(defaults: defaults)
+        try expect(upgraded[.capture]?.display == "⌃⌥⌘K" && upgraded[.bringKeynote] == nil,
+                   "A new default should not override an existing custom binding.")
 
         let custom = KeyboardShortcut(keyCode: UInt16(kVK_ANSI_B), key: "b", modifiers: [.command, .shift, .capsLock])
         let sameKeys = KeyboardShortcut(keyCode: UInt16(kVK_ANSI_B), key: "B", modifiers: [.command, .shift])
@@ -64,7 +77,8 @@ enum CaptureTests {
         try expect(reloaded.conflict(for: sameKeys, excluding: .bringKeynote) == nil, "Re-recording the same shortcut isn't a duplicate.")
         reloaded.restoreDefaults()
         let restored = ShortcutPreferences(defaults: defaults)
-        try expect(restored[.quickNote]?.display == "⌃⌥⌘N" && restored[.bringKeynote] == nil, "Restore Defaults did not remove the overrides.")
+        try expect(restored[.quickNote]?.display == "⌃⌥⌘Space" && restored[.bringKeynote]?.display == "⌃⌥⌘K"
+                   && restored[.capture]?.display == "⌃⌥⌘C", "Restore Defaults did not remove the overrides.")
     }
 
     private static func imageFixture() -> CGImage {

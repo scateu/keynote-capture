@@ -22,6 +22,8 @@ Type a note and append it as an editable slide.
 
 <img src="docs/assets/keynote-capture-live-demo.gif" alt="Live demo of typing a Quick Note and appending it as an editable Keynote slide">
 
+The live recordings show an earlier version. See [Keyboard shortcuts](#keyboard-shortcuts) for the current defaults.
+
 ## Download
 
 Download the universal `.dmg` from [GitHub Releases](https://github.com/scateu/keynote-capture/releases), then drag **Keynote Capture** into **Applications**. The universal build runs on Apple silicon and Intel Macs with macOS 13 or later. Release builds are signed ad hoc, not Developer ID–signed or notarized, so macOS may block a downloaded copy by default. You can also build it locally using the instructions below.
@@ -50,12 +52,12 @@ You can copy the built app to Applications and launch it from there instead. It 
 ## Capture an idea
 
 1. Open the destination presentation in Keynote. By default, captures go to Keynote’s front presentation. To keep using a specific open deck, pick it from **Destination** in the menu bar.
-2. Copy an image, screenshot, text, or a web selection. Press **Control–Option–Command–K**, or choose **Capture Clipboard** from the menu bar icon. If that shortcut is already taken, the menu command still works.
+2. Copy an image, screenshot, text, or a web selection. Press **Control–Option–Command–C**, or choose **Capture Clipboard** from the menu bar icon. If that shortcut is already taken, the menu command still works.
 3. The first time, allow **Keynote Capture** to control Keynote when macOS asks. If you declined it, check **System Settings → Privacy & Security → Automation**. No Accessibility or Screen Recording permission is needed.
 
 The helper appends one slide at the end using a blank layout from the presentation’s theme, with no title, body, or media placeholders. It recognizes blank layouts regardless of their language or name. If a custom theme has no blank layout, add an empty layout in Keynote and try again; no slide is added in the meantime.
 
-To type an idea directly, press **Control–Option–Command–N** or choose **Quick Note…**. Press **Command–Return** to close the dialog immediately and append in the background. A top-left notification confirms the slide or reports a failure. If it fails, reopen Quick Note to recover the full draft and its destination.
+To type an idea directly, press **Control–Option–Command–Space** or choose **Quick Note…**. Press **Control–Option–Command–V** to close the dialog immediately and append in the background. A top-left notification confirms the slide or reports a failure. If it fails, reopen Quick Note to recover the full draft and its destination.
 
 The Quick Note **Destination** dropdown follows the menu bar by default and refreshes its list of open presentations each time you open it. After a successful append, Quick Note remembers your selection without changing where clipboard captures go. Saved decks are remembered across launches; unsaved decks are remembered for the current session. If a remembered deck is closed, reopen it or choose another destination. Choose **Use Menu Bar Destination** to switch back to the shared default on the next append.
 
@@ -70,7 +72,16 @@ Keynote may briefly open a temporary formatting slide for text captures. For col
 
 Open **Keyboard Shortcuts…** from the menu bar to assign, change, or clear global shortcuts for the app’s menu commands, including **Use Front Presentation** in the **Destination** submenu. Individual presentations are selected from the live menu and don’t have shortcut rows.
 
-Click a shortcut or **Record…**, then press a key with at least two of **Control**, **Option**, **Shift**, and **Command**. Changes save immediately. The dialog rejects duplicate or unavailable shortcuts without replacing the current binding. **Restore Defaults** resets capture to **⌃⌥⌘K**, Quick Note to **⌃⌥⌘N**, and clears the other bindings. **⌘↩** still submits the note from inside the Quick Note window.
+| Command | Default shortcut |
+| --- | --- |
+| Capture Clipboard | **⌃⌥⌘C** |
+| Capture Clipboard as Mono Text | **⌃⌥⇧⌘V** |
+| Quick Note… | **⌃⌥⌘Space** |
+| Append Slide (only inside Quick Note) | **⌃⌥⌘V** |
+| Bring Keynote to Front | **⌃⌥⌘K** |
+| Bring Keynote to Front After Capture | None |
+
+Click a shortcut or **Record…**, then press a key with at least two of **Control**, **Option**, **Shift**, and **Command**. Changes save immediately. The dialog rejects duplicate or unavailable shortcuts without replacing the current binding. Your custom bindings take priority over new defaults. Use **Restore Defaults** to reset all menu shortcuts to the defaults above.
 
 ## Bring Keynote forward
 
