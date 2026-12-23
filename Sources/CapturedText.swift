@@ -127,6 +127,7 @@ struct CapturedText {
     var colors: [CaptureColorRun] = []
     var backgroundRuns: [CaptureColorRun] = []
     var background: CaptureColor?
+    var boldRanges: [NSRange] = [] // UTF-16, like the color ranges.
 
     func trimmed() -> Self? {
         let text = string as NSString
@@ -136,11 +137,14 @@ struct CapturedText {
         if style == .terminal { return self } // Leading spaces and blank lines are part of the code.
         let last = text.rangeOfCharacter(from: visible, options: .backwards)
         let kept = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
-        return Self(string: text.substring(with: kept), style: style, colors: colors.compactMap { run in
-            let range = NSIntersectionRange(run.range, kept)
+        func rebased(_ original: NSRange) -> NSRange? {
+            let range = NSIntersectionRange(original, kept)
             guard range.length > 0 else { return nil }
-            return CaptureColorRun(range: NSRange(location: range.location - kept.location, length: range.length), color: run.color)
-        })
+            return NSRange(location: range.location - kept.location, length: range.length)
+        }
+        return Self(string: text.substring(with: kept), style: style, colors: colors.compactMap { run in
+            rebased(run.range).map { CaptureColorRun(range: $0, color: run.color) }
+        }, boldRanges: boldRanges.compactMap(rebased))
     }
 
     var terminalBackground: CaptureColor? {
@@ -173,9 +177,18 @@ struct CapturedText {
             }
             return runs
         }
+        var boldRanges: [NSRange] = []
+        result.enumerateAttribute(.font, in: NSRange(location: 0, length: result.length)) { value, range, _ in
+            guard let font = value as? NSFont, font.fontDescriptor.symbolicTraits.contains(.bold) else { return }
+            if let last = boldRanges.indices.last, NSMaxRange(boldRanges[last]) == range.location {
+                boldRanges[last].length += range.length
+            } else {
+                boldRanges.append(range)
+            }
+        }
         let backdrop = (attributes?[NSAttributedString.DocumentAttributeKey.backgroundColor] as? NSColor).flatMap(CaptureColor.init)
         return Self(string: result.string, style: style, colors: runs(for: .foregroundColor),
                     backgroundRuns: style == .terminal ? runs(for: .backgroundColor) : [],
-                    background: style == .terminal ? backdrop : nil).trimmed()
+                    background: style == .terminal ? backdrop : nil, boldRanges: boldRanges).trimmed()
     }
 }

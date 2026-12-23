@@ -221,7 +221,7 @@ final class KeynoteCapture {
             frame = .image(pixelWidth: image.width, pixelHeight: image.height, slideWidth: Int(width), slideHeight: Int(height), footerHeight: footerHeight)
         case .text(let text):
             let layout = SlideLayout.text(text.string, style: text.style, slideWidth: Int(width), slideHeight: Int(height),
-                                          footerHeight: footerHeight)
+                                          footerHeight: footerHeight, boldRanges: text.boldRanges)
             let colors = text.colors
             let background = text.style == .terminal ? text.terminalBackground : nil
             kind = "text"
@@ -229,11 +229,11 @@ final class KeynoteCapture {
             size = layout.fontSize
             fontName = layout.fontName
             frame = layout.frame
-            let hasColors = !colors.isEmpty || background != nil
-            let preview: TextSlideTemplate.ColoredPreview? = hasColors ? .init(
-                text: layout.content, colors: colors, fontSize: size, fontName: fontName, background: background
+            let hasStyles = !colors.isEmpty || background != nil || !text.boldRanges.isEmpty
+            let preview: TextSlideTemplate.StyledPreview? = hasStyles ? .init(
+                text: layout.content, colors: colors, fontSize: size, fontName: fontName, background: background, boldRanges: text.boldRanges
             ) : nil
-            let styledSlide = try TextSlideTemplate.write(in: prepareTempDirectory(), slideWidth: Int(width), slideHeight: Int(height), coloredPreview: preview)
+            let styledSlide = try TextSlideTemplate.write(in: prepareTempDirectory(), slideWidth: Int(width), slideHeight: Int(height), styledPreview: preview)
             let defaultColorRanges = NSAppleEventDescriptor.list()
             for (index, range) in (preview?.uncoloredRanges ?? []).enumerated() {
                 let span = NSAppleEventDescriptor.list()

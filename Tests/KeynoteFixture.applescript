@@ -31,7 +31,7 @@ on verifyfixture(targetID, fixtureID, initialCount, initialLayoutCount, expected
         if (font of «class pDTx» of textBox) does not start with "Menlo" then return "Plain text was not set in Menlo"
         set webBox to first «class fmti» of webSlide
         if («class pDTx» of webBox as text) is not expectedWebText then return "Rich text not found"
-        set faceName to font of «class pDTx» of webBox
+        set faceName to font of («class cha » 3 of «class pDTx» of webBox)
         if faceName does not start with "Helvetica" or faceName contains "Neue" then return "Rich text was not set in Helvetica: " & faceName
         set terminalBox to first «class fmti» of terminalSlide
         if («class pDTx» of terminalBox as text) is not expectedTerminalText then return "Terminal text not found"
@@ -46,6 +46,13 @@ on verifyfixture(targetID, fixtureID, initialCount, initialLayoutCount, expected
         set {deckWidth, deckHeight} to {«class sitw» of testDeck, «class sith» of testDeck}
         set textStampY to my timestamptop(targetID, longSlide, expectedTimestamp, deckWidth, deckHeight)
         if textStampY is 0 then return "Text capture has no timestamp in the bottom-right corner"
+        set overflowBox to first «class shtx» of longSlide
+        set {textX, textY} to «class sipo» of overflowBox
+        if textY + («class sith» of overflowBox) > textStampY then
+            set timestampBox to last «class shtx» of longSlide
+            set {textStampX, stampY} to «class sipo» of timestampBox
+            if textX + («class sitw» of overflowBox) > textStampX then return "The overflowing text overlaps the timestamp"
+        end if
         set imageStampY to my timestamptop(targetID, imageSlide, expectedTimestamp, deckWidth, deckHeight)
         if imageStampY is 0 then return "Image capture has no timestamp in the bottom-right corner"
         if y + h > imageStampY then return "The image overlaps the timestamp"

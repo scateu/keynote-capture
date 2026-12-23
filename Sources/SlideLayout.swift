@@ -32,28 +32,34 @@ struct SlideLayout {
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         let text = formatter.string(from: date)
-        let size = max(8, min(slideHeight / 44, slideWidth / 18))
+        let size = max(8, min(slideHeight / 56, slideWidth / 30))
         let font = NSFont(name: Timestamp.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
         let textWidth = Int(ceil((text as NSString).size(withAttributes: [.font: font]).width))
         let right = max(1, slideWidth / 36)
         return Timestamp(text: text, width: min(slideWidth - right, textWidth + 16), fontSize: size,
-                         marginRight: right, marginBottom: max(1, slideHeight / 36))
+                         marginRight: right, marginBottom: max(1, slideHeight / 48))
+    }
+
+    private static func contentArea(slideWidth: Int, slideHeight: Int, footerHeight: Int) -> SlideLayout {
+        let x = slideWidth / 32, y = slideHeight / 28
+        return SlideLayout(x: x, y: y, width: max(1, slideWidth - 2 * x),
+                           height: max(1, slideHeight - y - max(y, footerHeight)))
     }
 
     static func image(pixelWidth: Int, pixelHeight: Int, slideWidth: Int, slideHeight: Int, footerHeight: Int = 0) -> SlideLayout {
-        let usableHeight = max(1, slideHeight - footerHeight)
-        let scale = min(Double(slideWidth) * 0.88 / Double(pixelWidth), Double(usableHeight) * 0.88 / Double(pixelHeight))
-        let w = max(1, Int((Double(pixelWidth) * scale).rounded()))
-        let h = max(1, Int((Double(pixelHeight) * scale).rounded()))
-        return SlideLayout(x: (slideWidth - w) / 2, y: (usableHeight - h) / 2, width: w, height: h)
+        let area = contentArea(slideWidth: slideWidth, slideHeight: slideHeight, footerHeight: footerHeight)
+        let scale = min(Double(area.width) / Double(pixelWidth), Double(area.height) / Double(pixelHeight))
+        let w = max(1, min(area.width, Int((Double(pixelWidth) * scale).rounded())))
+        let h = max(1, min(area.height, Int((Double(pixelHeight) * scale).rounded())))
+        return SlideLayout(x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h)
     }
 
-    static func text(_ text: String, style: CaptureTextStyle = .plain, slideWidth: Int, slideHeight: Int, footerHeight: Int = 0) -> Text {
-        let x = Int(Double(slideWidth) * 0.08)
-        let y = Int(Double(slideHeight) * 0.10)
-        let frame = SlideLayout(x: x, y: y, width: slideWidth - 2 * x, height: max(1, slideHeight - y - max(y, footerHeight)))
+    static func text(_ text: String, style: CaptureTextStyle = .plain, slideWidth: Int, slideHeight: Int,
+                     footerHeight: Int = 0, boldRanges: [NSRange] = []) -> Text {
+        let frame = contentArea(slideWidth: slideWidth, slideHeight: slideHeight, footerHeight: footerHeight)
         let largest = max(8, Int(min(Double(slideWidth) / 30, Double(slideHeight) / 16).rounded()))
-        let smallest = max(8, Int(Double(largest) * 0.58))
+        // Keep the floor readable on a standard widescreen slide and scale it down on smaller slides.
+        let smallest = min(25, max(8, largest * 2 / 5))
         // Leave room for Keynote's text inset and small line-height differences.
         let measuringWidth = max(1, frame.width - largest)
         let measuringHeight = max(1, frame.height - largest)
@@ -62,19 +68,39 @@ struct SlideLayout {
         }
         func fits(at size: Int) -> Bool {
             let font = NSFont(name: style.fontName, size: CGFloat(size)) ?? .systemFont(ofSize: CGFloat(size))
-            let rect = (text as NSString).boundingRect(
+            let styled = NSMutableAttributedString(string: text, attributes: [.font: font])
+            if !boldRanges.isEmpty {
+                let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+                for range in boldRanges { styled.addAttribute(.font, value: bold, range: range) }
+            }
+            let rect = styled.boundingRect(
                 with: NSSize(width: CGFloat(measuringWidth), height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
+                options: [.usesLineFragmentOrigin, .usesFontLeading]
             )
-            return ceil(rect.height) <= CGFloat(measuringHeight) && ceil(rect.width) <= CGFloat(measuringWidth)
+            guard ceil(rect.height) <= CGFloat(measuringHeight) && ceil(rect.width) <= CGFloat(measuringWidth) else { return false }
+            if style == .terminal {
+                // Prefer reducing the font over wrapping code or log lines. At the floor Keynote can still wrap them.
+                let unwrapped = styled.boundingRect(with: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
+                                                     options: [.usesLineFragmentOrigin, .usesFontLeading])
+                return ceil(unwrapped.width) <= CGFloat(measuringWidth)
+            }
+            return true
         }
 
         // Bound measurement work, not the capture. If it doesn't fit, Keynote
         // still gets the entire string and can let the editable box overflow.
         if text.utf16.count <= 6000 {
-            for size in stride(from: largest, through: smallest, by: -max(1, (largest - smallest) / 8)) {
-                if fits(at: size) { return result(at: size) }
+            var low = smallest, high = largest, best = smallest
+            while low <= high {
+                let size = low + (high - low) / 2
+                if fits(at: size) {
+                    best = size
+                    low = size + 1
+                } else {
+                    high = size - 1
+                }
             }
+            return result(at: best)
         }
         return result(at: smallest)
     }

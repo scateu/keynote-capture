@@ -19,6 +19,7 @@ enum CaptureTests {
             let captureURL = URL(fileURLWithPath: args[1])
             try testClipboard()
             try testLayout()
+            try testStyledSlideTemplate()
             try testCaptureRouting()
             try testShortcuts()
             try testQuickNoteDestination()
@@ -45,14 +46,14 @@ enum CaptureTests {
         guard let defaults = UserDefaults(suiteName: suite) else { throw TestFailure.failed("Could not create test preferences.") }
         defer { defaults.removePersistentDomain(forName: suite) }
         var preferences = ShortcutPreferences(defaults: defaults)
-        try expect(preferences[.capture]?.display == "⌃⌥⌘C", "Clipboard capture should use Control–Option–Command–C.")
+        try expect(preferences[.capture]?.display == "⌃⌥⌘V", "Clipboard capture should use Control–Option–Command–V.")
         try expect(preferences[.quickNote]?.display == "⌃⌥⌘Space" && preferences[.quickNote]?.keyCode == UInt16(kVK_Space),
                    "Quick Note should use Control–Option–Command–Space.")
         try expect(preferences[.bringKeynote]?.display == "⌃⌥⌘K", "Bring Keynote to Front should use Control–Option–Command–K.")
         try expect(preferences[.activateAfterCapture] == nil, "The automatic foreground toggle should be unbound by default.")
         let append = KeyboardShortcut.appendQuickNote
-        try expect(append.display == "⌃⌥⌘V" && append.keyCode == UInt16(kVK_ANSI_V), "Append Slide should use the left-hand V shortcut.")
-        try expect(preferences[.monoText]?.display == "⌃⌥⇧⌘V" && preferences[.monoText]?.keyCode == append.keyCode,
+        try expect(append.display == "⌘↩" && append.keyCode == UInt16(kVK_Return), "Append Slide should use Command–Return.")
+        try expect(preferences[.monoText]?.display == "⌃⌥⇧⌘V" && preferences[.monoText]?.keyCode == UInt16(kVK_ANSI_V),
                    "Mono Text should use the shifted V shortcut.")
         try expect(preferences.conflict(for: append, excluding: .quickNote) == nil, "A global default steals Append Slide.")
 
@@ -78,7 +79,7 @@ enum CaptureTests {
         reloaded.restoreDefaults()
         let restored = ShortcutPreferences(defaults: defaults)
         try expect(restored[.quickNote]?.display == "⌃⌥⌘Space" && restored[.bringKeynote]?.display == "⌃⌥⌘K"
-                   && restored[.capture]?.display == "⌃⌥⌘C", "Restore Defaults did not remove the overrides.")
+                   && restored[.capture]?.display == "⌃⌥⌘V", "Restore Defaults did not remove the overrides.")
     }
 
     private static func imageFixture() -> CGImage {
@@ -201,6 +202,16 @@ enum CaptureTests {
         let htmlColors = try assertText("😀RedBlue\n\nSky", style: .rich)
         try expect(htmlColors.colors.map(\.color.hex) == ["EE1133", "000080", "0080FF"], "HTML did not keep inherited and inline colors.")
         try expect(htmlColors.colors.map { (htmlColors.string as NSString).substring(with: $0.range) } == ["😀Red", "Blue", "Sky"], "HTML color ranges broke around Unicode or paragraph boundaries.")
+        try expect(htmlColors.boldRanges == [NSRange(location: 2, length: 3)], "HTML lost bold after a supplementary character.")
+
+        let weights = """
+        <h2>Heading</h2><p><strong style="color:red">😀 bold <i>still</i><span style="font-weight:normal"> regular </span>end</strong> plain <span style="font-weight:600 !important; font-weight:400">weight</span></p>
+        """
+        guard let emphasis = HTMLText.extract(Data(weights.utf8)) else { throw TestFailure.failed("No styled HTML text.") }
+        let weightRuns = emphasis.boldRanges.map { (emphasis.string as NSString).substring(with: $0) }
+        try expect(weightRuns == ["Heading", "😀 bold still", "end", "weight"], "HTML bold inheritance or whitespace was wrong: \(weightRuns).")
+        try expect(emphasis.colors.map { (emphasis.string as NSString).substring(with: $0.range) } == ["😀 bold still regular end"],
+                   "Foreground color should survive collapsed spaces and changes in bold.")
 
         let rtf = NSPasteboardItem()
         let styled = NSMutableAttributedString(string: "Red\n", attributes: [
@@ -215,6 +226,22 @@ enum CaptureTests {
         try write([rtf])
         let rtfColors = try assertText("Red\nBlue", style: .rich)
         try expect(rtfColors.colors.map(\.color.hex) == ["FF0000", "0080FF"], "RTF colors were lost: \(rtfColors.colors.map(\.color.hex)).")
+        try expect(rtfColors.boldRanges == [NSRange(location: 0, length: 4)], "RTF did not keep just the bold run.")
+        let bothFormats = NSPasteboardItem()
+        bothFormats.setData(rtfData, forType: .rtf)
+        bothFormats.setString("<div>Red</div><div>Blue</div>", forType: .html)
+        try write([bothFormats])
+        let supplemented = try assertText("Red\nBlue", style: .rich)
+        try expect(supplemented.colors == rtfColors.colors && supplemented.boldRanges == rtfColors.boldRanges,
+                   "Matching RTF should supply styles missing from clipboard HTML.")
+        let differentFormats = NSPasteboardItem()
+        differentFormats.setData(rtfData, forType: .rtf)
+        differentFormats.setString("<div>Cat</div><div>Bird</div>", forType: .html)
+        try write([differentFormats])
+        let different = try assertText("Cat\nBird", style: .rich)
+        try expect(different.colors.isEmpty && different.boldRanges.isEmpty, "RTF styles were applied to different HTML text.")
+        let trimmed = CapturedText(string: "  😀Bold  ", style: .rich, boldRanges: [NSRange(location: 1, length: 8)]).trimmed()
+        try expect(trimmed?.boldRanges == [NSRange(location: 0, length: 6)], "Trimming did not rebase bold ranges in UTF-16.")
 
         var source = ClipboardSourceHistory(changeCount: 1, frontmostBundleID: "com.apple.Terminal")
         source.observe(changeCount: 2, frontmostBundleID: "com.apple.Safari")
@@ -286,10 +313,17 @@ enum CaptureTests {
         try expect(html.fontName == "Helvetica", "Rich text should be laid out in Helvetica.")
         let terminal = SlideLayout.text(terminalExample, style: .terminal, slideWidth: 1920, slideHeight: 1080)
         try expect(terminal.fontName == "Menlo-Regular", "Terminal text should be laid out in Menlo.")
+        let wideTerminal = String(repeating: "word ", count: 16) + "end"
+        let fittedTerminal = SlideLayout.text(wideTerminal, style: .terminal, slideWidth: 1920, slideHeight: 1080)
+        try expect(fittedTerminal.fontSize >= 25 && fittedTerminal.fontSize < terminal.fontSize,
+                   "A long Terminal line should shrink rather than wrap when it can fit at a readable size.")
+        let overflowingCode = String(repeating: "    A line of existing log output\n", count: 150) + "End."
+        let minimumTerminal = SlideLayout.text(overflowingCode, style: .terminal, slideWidth: 1920, slideHeight: 1080)
+        try expect(minimumTerminal.fontSize == 25 && minimumTerminal.content == overflowingCode, "Very long Terminal text should stay complete at 25 pt.")
         let longText = String(repeating: "Line of an idea 💡 which should not be lost.\n", count: 1150)
         let long = SlideLayout.text(longText, slideWidth: 1024, slideHeight: 768)
         try expect(long.content == longText, "Oversized text should be retained even when it does not fit.")
-        let gapProbe = TextSlideTemplate.ColoredPreview(text: "😀☕️AB", colors: [
+        let gapProbe = TextSlideTemplate.StyledPreview(text: "😀☕️AB", colors: [
             CaptureColorRun(range: NSRange(location: 4, length: 1), color: CaptureColor(rgb: 0xFF0000))
         ], fontSize: 24)
         try expect(gapProbe.uncoloredRanges == [1...3, 5...5], "Keynote color gaps did not use Unicode-scalar indexing.")
@@ -300,6 +334,14 @@ enum CaptureTests {
         let imageWithFooter = SlideLayout.image(pixelWidth: 250, pixelHeight: 1800, slideWidth: 1920, slideHeight: 1080,
                                                 footerHeight: timestamp.footerHeight)
         try expect(imageWithFooter.y + imageWithFooter.height <= 1080 - timestamp.footerHeight, "Image overlapped the timestamp footer.")
+        let panoramic = SlideLayout.image(pixelWidth: 3000, pixelHeight: 1000, slideWidth: 1920, slideHeight: 1080,
+                                          footerHeight: timestamp.footerHeight)
+        try expect(panoramic.width >= 1800 && abs(panoramic.width - panoramic.height * 3) <= 2,
+                   "A panoramic image should fill the available width without stretching.")
+        try expect(panoramic.y + panoramic.height <= 1080 - timestamp.footerHeight, "Wide image overlapped the timestamp footer.")
+        let wideText = SlideLayout.text("Fill the slide", slideWidth: 1920, slideHeight: 1080, footerHeight: timestamp.footerHeight)
+        try expect(wideText.frame.width >= 1800 && wideText.frame.y + wideText.frame.height <= 1080 - timestamp.footerHeight,
+                   "Text should use the wide content area without taking timestamp space.")
         let shortSlide = SlideLayout.text("A quick note", slideWidth: 1440, slideHeight: 320, footerHeight: timestamp.footerHeight)
         try expect(shortSlide.frame.y + shortSlide.frame.height <= 320 - timestamp.footerHeight, "Text overlapped the timestamp footer.")
     }
@@ -320,6 +362,7 @@ enum CaptureTests {
             if captureKind is "image" then return 99000
             if captureKind is not "text" or (count of formattingSpec) is not 3 then error "Expected an editable text capture."
             if payload does not end with "End." then error "The end of the capture is missing."
+            if payload starts with "Bold only" and item 2 of formattingSpec is false then error "Bold-only text must use the styled import."
             return count characters of payload
         end appendcapture
         """
@@ -332,12 +375,32 @@ enum CaptureTests {
         let terminal = CapturedText(string: "    echo yellow\nEnd.", style: .terminal, backgroundRuns: [
             CaptureColorRun(range: NSRange(location: 9, length: 6), color: CaptureColor(rgb: 0xFFFF00))
         ], background: CaptureColor(rgb: 0x1B1D23))
-        for content in [CapturedText(string: plain), rich, terminal] {
+        let boldOnly = CapturedText(string: "Bold only. End.", style: .rich, boldRanges: [NSRange(location: 0, length: 4)])
+        for content in [CapturedText(string: plain), rich, terminal, boldOnly] {
             let result = try capture.append(.text(content), applicationID: "test.fixture")
             try expect(result.slide == content.string.count, "Capture preparation shortened the text or converted it to an image.")
         }
         let image = try capture.append(.image(imageFixture()), applicationID: "test.fixture")
         try expect(image.slide == 99000, "An actual image did not use the image path.")
+    }
+
+    private static func testStyledSlideTemplate() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keynote-styled-test-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let html = "<p><span style='color:red; font-size:72px'>😀<strong style='font-family:Georgia'><i><u>Bold</u></i></strong></span> <b>Plain color</b></p>"
+        guard let text = HTMLText.extract(Data(html.utf8)) else { throw TestFailure.failed("No styled slide fixture.") }
+        let preview = TextSlideTemplate.StyledPreview(text: text.string, colors: text.colors, fontSize: 25, boldRanges: text.boldRanges)
+        let file = try TextSlideTemplate.write(in: folder, slideWidth: 1920, slideHeight: 1080, styledPreview: preview)
+        let xml = try slideXML(in: file, slide: 1)
+        let runs = try xml.nodes(forXPath: "//*[local-name()='txBody']//*[local-name()='r']")
+        try expect(runs.count == 4, "Bold and color boundaries did not produce distinct editable runs.")
+        let boldRuns = try xml.nodes(forXPath: "//*[local-name()='r'][*[local-name()='rPr']/@b='1']/*[local-name()='t']").compactMap(\.stringValue)
+        try expect(boldRuns == ["Bold", "Plain color"], "Unexpected bold runs in the slide template: \(boldRuns).")
+        let redRuns = try xml.nodes(forXPath: "//*[local-name()='r'][.//*[local-name()='srgbClr']/@val='FF0000']/*[local-name()='t']").compactMap(\.stringValue)
+        try expect(redRuns == ["😀", "Bold"], "Unexpected red runs in the slide template: \(redRuns).")
+        try expect(try xml.nodes(forXPath: "//*[local-name()='rPr'][@sz!='2500' or @i or @u or *[local-name()='latin']/@typeface!='Helvetica']").isEmpty,
+                   "The slide template imported unwanted formatting.")
     }
 
     private static func testKeynote(captureURL: URL, fixtureURL: URL, applicationID: String) throws {
@@ -355,7 +418,7 @@ enum CaptureTests {
         defer { _ = try? fixture.call("discardfixture", [app, id]) }
         let capture = KeynoteCapture(scriptURL: captureURL)
         let idea = "Idea: \"two\" \\ 世界 ☕️\n    An indented second line\n\nThe last line"
-        let markup = "<p>😀 Tidy <span style='color: red; font-size: 95px; font-family: Georgia'>Red&amp;&lt;bright&gt;</span> text</p><p><span style='font-size: 9px; font-family: Menlo; color:#0080ff'>Blue</span> tail</p>"
+        let markup = "<p>😀 Tidy <span style='color: red; font-size: 95px; font-family: Georgia'><strong>Red&amp;&lt;bright&gt;</strong></span> text</p><p><span style='font-size: 9px; font-family: Menlo; color:#0080ff'>Blue</span> <b>tail</b></p>"
         guard let rich = HTMLText.extract(Data(markup.utf8)) else { throw TestFailure.failed("Could not parse the rich-text fixture.") }
         let text = try step("Append text") { try capture.append(.text(idea), applicationID: applicationID, expectedDeckID: idValue) }
         try expect(text.slide == Int(count) + 1, "Text receipt was wrong.")
@@ -478,6 +541,7 @@ enum CaptureTests {
     private static func verifyRichStyles(_ paragraphs: [XMLNode]) throws {
         var colors: [String: String] = [:]
         var sizes = Set<String>()
+        var boldText: [String] = []
         for paragraph in paragraphs {
             let defaults = try paragraph.nodes(forXPath: "./*[local-name()='pPr']/*[local-name()='defRPr']").first
             let runs = try paragraph.nodes(forXPath: "./*[local-name()='r']")
@@ -489,10 +553,12 @@ enum CaptureTests {
                 }
                 if let size = try value("./@sz") { sizes.insert(size) }
                 if let color = try value("./*[local-name()='solidFill']/*[local-name()='srgbClr']/@val") { colors[text] = color }
+                if let bold = try value("./@b"), bold == "1" || bold == "true" { boldText.append(text) }
             }
         }
         try expect(sizes.count == 1, "Expected one saved font size for the rich capture, found \(sizes).")
         try expect(colors["Red&<bright>"] == "FF0000" && colors["Blue"] == "0080FF", "Saved colors changed: \(colors).")
+        try expect(boldText == ["Red&<bright>", "tail"], "Keynote did not save the expected bold runs: \(boldText).")
     }
 
     private static func verifyTerminalStyles(_ slide: XMLDocument) throws {

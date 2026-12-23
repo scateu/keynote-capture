@@ -48,7 +48,7 @@ on appendcapture(targetID, deckID, captureKind, payload, leftEdge, topEdge, item
     if captureKind = "image" then
         set imageSource to (POSIX file payload) as alias
     else
-        set {styledPath, preserveColors, defaultColorRanges} to formattingSpec
+        set {styledPath, preserveStyles, defaultColorRanges} to formattingSpec
         set styledFile to (POSIX file styledPath) as alias
     end if
     set freshSlide to missing value
@@ -99,7 +99,7 @@ on appendcapture(targetID, deckID, captureKind, payload, leftEdge, topEdge, item
                 else
                     set captureStep to "Insert text"
                     set textBox to first «class fmti» of freshSlide
-                    if preserveColors then
+                    if preserveStyles then
                         set «class sitw» of textBox to itemWidth
                     else
                         my formattextbox(targetID, textBox, payload, itemWidth, pointSize, fontName)
@@ -109,11 +109,11 @@ on appendcapture(targetID, deckID, captureKind, payload, leftEdge, topEdge, item
                     end considering
                     -- Use the destination theme's foreground for uncolored text,
                     -- without overwriting explicitly imported sRGB colors.
-                    if not preserveColors or defaultColorRanges is not {} then
+                    if not preserveStyles or defaultColorRanges is not {} then
                         tell freshSlide to set colorSample to make new «class shtx»
                         set «class pDTx» of colorSample to "Sample"
                         set themeColor to color of «class pDTx» of colorSample
-                        if preserveColors then
+                        if preserveStyles then
                             repeat with span in defaultColorRanges
                                 set {firstCharacter, lastCharacter} to contents of span
                                 set color of («class cha » firstCharacter thru lastCharacter of «class pDTx» of textBox) to themeColor
@@ -132,6 +132,17 @@ on appendcapture(targetID, deckID, captureKind, payload, leftEdge, topEdge, item
                     set stampX to («class sitw» of targetDeck) - («class sitw» of stampBox) - marginRight
                     set stampY to («class sith» of targetDeck) - («class sith» of stampBox) - marginBottom
                     set «class sipo» of stampBox to {stampX, stampY}
+                    if captureKind is not "image" then
+                        -- Normal text uses the full content width above the footer. For text
+                        -- that still extends into it, keep the bottom-right timestamp in a
+                        -- separate column using Keynote's actual text height after import.
+                        set stampGap to stampSize div 2
+                        if stampGap < 4 then set stampGap to 4
+                        set safeWidth to stampX - leftEdge - stampGap
+                        if (topEdge + («class sith» of textBox) > stampY - stampGap) and («class sitw» of textBox > safeWidth) and safeWidth > 0 then
+                            set «class sitw» of textBox to safeWidth
+                        end if
+                    end if
                 end if
                 return «class KSdN» of freshSlide
             on error messageText number errorCode

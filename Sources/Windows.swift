@@ -283,13 +283,6 @@ final class QuickNote: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) { updateSubmit() }
 
-    func handleGlobalShortcut(_ shortcut: KeyboardShortcut) -> Bool {
-        guard window.isKeyWindow, shortcut.matches(.appendQuickNote) else { return false }
-        // A customized global binding must not steal Append Slide while this editor has focus.
-        appendNote()
-        return true
-    }
-
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) {
             window.performClose(nil)

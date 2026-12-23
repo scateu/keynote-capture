@@ -3,12 +3,13 @@ import Foundation
 /// Keynote's AppleScript API cannot set paragraph spacing, and setting RGB via
 /// AppleScript shifts sRGB colors. Import a slide with explicit styles instead.
 enum TextSlideTemplate {
-    struct ColoredPreview {
+    struct StyledPreview {
         let text: String
         let colors: [CaptureColorRun]
         let fontSize: Int
         var fontName = CaptureTextStyle.rich.fontName
         var background: CaptureColor?
+        var boldRanges: [NSRange] = []
 
         /// Keynote's character specifiers are one-based Unicode scalar indexes.
         /// Recolor only the gaps so theme text remains legible without changing
@@ -17,10 +18,10 @@ enum TextSlideTemplate {
             guard background == nil else { return [] }
             var ranges: [ClosedRange<Int>] = []
             var offset = 0
-            var foreground = RunCursor(runs: colors)
+            var foreground = RunCursor(runs: colors.map { ($0.range, $0.color) })
             var start: Int?
             for (index, scalar) in text.unicodeScalars.enumerated() {
-                let color = foreground.style(at: offset).color
+                let color = foreground.style(at: offset).value
                 let position = index + 1
                 if color != nil {
                     if let first = start { ranges.append(first...(position - 1)); start = nil }
@@ -34,18 +35,18 @@ enum TextSlideTemplate {
         }
     }
 
-    private struct RunCursor {
-        let runs: [CaptureColorRun]
+    private struct RunCursor<Value> {
+        let runs: [(range: NSRange, value: Value)]
         private var index = 0
 
-        init(runs: [CaptureColorRun]) { self.runs = runs }
+        init(runs: [(range: NSRange, value: Value)]) { self.runs = runs }
 
-        mutating func style(at position: Int) -> (color: CaptureColor?, end: Int) {
+        mutating func style(at position: Int) -> (value: Value?, end: Int) {
             while index < runs.count, NSMaxRange(runs[index].range) <= position { index += 1 }
             guard index < runs.count else { return (nil, .max) }
             let next = runs[index]
             if position < next.range.location { return (nil, next.range.location) }
-            return (next.color, NSMaxRange(next.range))
+            return (next.value, NSMaxRange(next.range))
         }
     }
 
@@ -56,9 +57,9 @@ enum TextSlideTemplate {
     private static let namespaces = "xmlns:p=\"\(presentation)\" xmlns:a=\"\(drawing)\" xmlns:r=\"\(office)\""
     private static let contentTypes = "application/vnd.openxmlformats-officedocument."
 
-    static func write(in directory: URL, slideWidth: Int, slideHeight: Int, coloredPreview: ColoredPreview? = nil) throws -> URL {
+    static func write(in directory: URL, slideWidth: Int, slideHeight: Int, styledPreview: StyledPreview? = nil) throws -> URL {
         let packageRoot = directory.appendingPathComponent("Package", isDirectory: true)
-        for (path, xml) in parts(slideWidth: slideWidth, slideHeight: slideHeight, coloredPreview: coloredPreview) {
+        for (path, xml) in parts(slideWidth: slideWidth, slideHeight: slideHeight, styledPreview: styledPreview) {
             let file = packageRoot.appendingPathComponent(path)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(xml.utf8).write(to: file)
@@ -86,7 +87,7 @@ enum TextSlideTemplate {
         return "<Relationships xmlns=\"\(package)/relationships\">\(entries)</Relationships>"
     }
 
-    private static func parts(slideWidth: Int, slideHeight: Int, coloredPreview: ColoredPreview?) -> [String: String] {
+    private static func parts(slideWidth: Int, slideHeight: Int, styledPreview: StyledPreview?) -> [String: String] {
         let declarations = [
             ("presentation.xml", "presentation.main"), ("slides/slide1.xml", "slide"),
             ("slideMasters/master1.xml", "slideMaster"), ("slideLayouts/layout1.xml", "slideLayout")
@@ -127,8 +128,8 @@ enum TextSlideTemplate {
           <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
         </p:sldLayout>
         """
-        let paragraphs = paragraphXML(coloredPreview)
-        let background = coloredPreview?.background.map(solidFill) ?? "<a:noFill/>"
+        let paragraphs = paragraphXML(styledPreview)
+        let background = styledPreview?.background.map(solidFill) ?? "<a:noFill/>"
         let slide = """
         <p:sld \(namespaces)>
           <p:cSld><p:spTree>\(group)
@@ -164,8 +165,8 @@ enum TextSlideTemplate {
         "<a:solidFill><a:srgbClr val=\"\(color.hex)\"/></a:solidFill>"
     }
 
-    private static func paragraphXML(_ preview: ColoredPreview?) -> String {
-        // For uncolored content, seed the spacing but leave the capture out of
+    private static func paragraphXML(_ preview: StyledPreview?) -> String {
+        // For unstyled content, seed the spacing but leave the capture out of
         // the temporary file. Keynote fills in the actual text after the move.
         let text = preview?.text ?? "Text\nText"
         let typeface = preview?.fontName ?? "Menlo"
@@ -173,7 +174,8 @@ enum TextSlideTemplate {
         let latin = "<a:latin typeface=\"\(typeface)\"/>"
         let spacing = "<a:spcBef><a:spcPts val=\"0\"/></a:spcBef><a:spcAft><a:spcPts val=\"0\"/></a:spcAft>"
         var offset = 0
-        var foreground = RunCursor(runs: preview?.colors ?? [])
+        var foreground = RunCursor(runs: (preview?.colors ?? []).map { ($0.range, $0.color) })
+        var weight = RunCursor(runs: (preview?.boldRanges ?? []).map { ($0, true) })
         return text.components(separatedBy: "\n").map { line in
             let line = line as NSString
             let end = offset + line.length
@@ -181,13 +183,15 @@ enum TextSlideTemplate {
             var position = offset
             while position < end {
                 let color = foreground.style(at: position)
-                let stop = min(end, color.end)
+                let bold = weight.style(at: position)
+                let stop = min(end, color.end, bold.end)
                 let part = line.substring(with: NSRange(location: position - offset, length: stop - position))
                 let escaped = part.replacingOccurrences(of: "&", with: "&amp;")
                     .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-                let ink = color.color ?? preview?.background?.contrastingText
+                let ink = color.value ?? preview?.background?.contrastingText
                 let fill = ink.map(solidFill) ?? ""
-                content += "<a:r><a:rPr sz=\"\(size)\">\(fill)\(latin)</a:rPr><a:t xml:space=\"preserve\">\(escaped)</a:t></a:r>"
+                let boldAttribute = bold.value == true ? " b=\"1\"" : ""
+                content += "<a:r><a:rPr sz=\"\(size)\"\(boldAttribute)>\(fill)\(latin)</a:rPr><a:t xml:space=\"preserve\">\(escaped)</a:t></a:r>"
                 position = stop
             }
             offset = end + 1

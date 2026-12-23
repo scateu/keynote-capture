@@ -21,7 +21,7 @@ enum ShortcutCommand: String, CaseIterable {
     var defaultShortcut: KeyboardShortcut? {
         let modifiers: NSEvent.ModifierFlags = [.control, .option, .command]
         switch self {
-        case .capture: return .init(keyCode: UInt16(kVK_ANSI_C), key: "c", modifiers: modifiers)
+        case .capture: return .init(keyCode: UInt16(kVK_ANSI_V), key: "v", modifiers: modifiers)
         case .monoText: return .init(keyCode: UInt16(kVK_ANSI_V), key: "v", modifiers: modifiers.union(.shift))
         case .quickNote: return .init(keyCode: UInt16(kVK_Space), key: " ", modifiers: modifiers)
         case .bringKeynote: return .init(keyCode: UInt16(kVK_ANSI_K), key: "k", modifiers: modifiers)
@@ -32,7 +32,7 @@ enum ShortcutCommand: String, CaseIterable {
 
 struct KeyboardShortcut: Codable {
     private static let allowed: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
-    static let appendQuickNote = Self(keyCode: UInt16(kVK_ANSI_V), key: "v", modifiers: [.control, .option, .command])
+    static let appendQuickNote = Self(keyCode: UInt16(kVK_Return), key: "\r", modifiers: [.command])
     let keyCode: UInt16
     let key: String
     private let flags: UInt

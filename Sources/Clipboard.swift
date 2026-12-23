@@ -67,7 +67,15 @@ enum Clipboard {
             // Terminal's native styled copy retains pane and selection colors in RTF.
             if terminal, let text = readRTF() { return .text(text) }
             if let html = item.data(forType: .html), html.count <= maxRichTextBytes, let text = HTMLText.extract(html, style: style) {
-                return .text(text)
+                // Some apps put computed styles in RTF but only semantic markup in HTML.
+                // Borrow a missing style only when the strings match exactly in UTF-16.
+                var styled = text
+                if !terminal, (text.colors.isEmpty || text.boldRanges.isEmpty), let rtf = readRTF(),
+                   text.string.utf16.elementsEqual(rtf.string.utf16) {
+                    if styled.colors.isEmpty { styled.colors = rtf.colors }
+                    if styled.boldRanges.isEmpty { styled.boldRanges = rtf.boldRanges }
+                }
+                return .text(styled)
             }
             if !terminal, let text = readRTF() { return .text(text) }
             if let value = item.string(forType: .string), let text = plain(value) { return text }
@@ -118,32 +126,39 @@ enum HTMLText {
         defer { xmlFreeDoc(document) }
         var renderer = Renderer(keepsBackground: style == .terminal)
         renderer.visit(xmlDocGetRootElement(document))
-        return CapturedText(string: renderer.output, style: style, colors: renderer.colors, backgroundRuns: renderer.backgroundRuns).trimmed()
+        return CapturedText(string: renderer.output, style: style, colors: renderer.colors,
+                            backgroundRuns: renderer.backgroundRuns, boldRanges: renderer.boldRanges).trimmed()
     }
 
     private struct Renderer {
         private static let ignored: Set<String> = ["head", "script", "style", "template", "noscript", "svg", "iframe", "object"]
         private static let paragraphs: Set<String> = ["p", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table"]
         private static let lines: Set<String> = ["div", "section", "article", "main", "header", "footer", "aside", "dl", "dt", "dd", "tr", "hr", "figcaption"]
+        private static let boldTags: Set<String> = ["b", "strong", "th", "h1", "h2", "h3", "h4", "h5", "h6"]
 
         var output = ""
         var colors: [CaptureColorRun] = []
         var backgroundRuns: [CaptureColorRun] = []
+        var boldRanges: [NSRange] = []
         let keepsBackground: Bool
         private var outputLength = 0
         private var pendingBreaks = 0
         private var pendingSpace = false
+        private var pendingColor: CaptureColor?
         private var pendingBackground: CaptureColor?
+        private var pendingBold = false
         private var lists: [Int?] = []
 
         init(keepsBackground: Bool) { self.keepsBackground = keepsBackground }
 
-        mutating func visit(_ node: xmlNodePtr?, preformatted: Bool = false, inheritedColor: CaptureColor? = nil, inheritedBackground: CaptureColor? = nil) {
+        mutating func visit(_ node: xmlNodePtr?, preformatted: Bool = false, inheritedColor: CaptureColor? = nil,
+                            inheritedBackground: CaptureColor? = nil, inheritedWeight: Int = 400) {
             guard let node else { return }
             let value = node.pointee
             if value.type == XML_TEXT_NODE || value.type == XML_CDATA_SECTION_NODE {
                 if let text = value.content {
-                    append(String(cString: text), preformatted: preformatted, color: inheritedColor, background: inheritedBackground)
+                    append(String(cString: text), preformatted: preformatted, color: inheritedColor,
+                           background: inheritedBackground, bold: inheritedWeight >= 600)
                 }
                 return
             }
@@ -154,6 +169,17 @@ enum HTMLText {
             let color = cssColor(inline, properties: ["color"]) ?? (tag == "font" ? attribute("color", of: node).flatMap(CaptureColor.init(css:)) : nil) ?? inheritedColor
             let background = keepsBackground ? cssColor(inline, properties: ["background-color", "background"])
                 ?? attribute("bgcolor", of: node).flatMap(CaptureColor.init(css:)) ?? inheritedBackground : nil
+            let weight = cssValue(inline, properties: ["font-weight"]) { value in
+                switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+                case "bold": return 700
+                case "normal", "initial": return 400
+                case "inherit", "unset": return inheritedWeight
+                case "bolder": return inheritedWeight < 350 ? 400 : inheritedWeight < 550 ? 700 : max(inheritedWeight, 900)
+                case "lighter": return inheritedWeight < 550 ? min(inheritedWeight, 100) : inheritedWeight < 750 ? 400 : 700
+                default:
+                    return Int(value.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { (1...1000).contains($0) ? $0 : nil }
+                }
+            } ?? (Self.boldTags.contains(tag) ? max(700, inheritedWeight) : inheritedWeight)
             if tag == "br" {
                 lineBreak(max(1, min(2, pendingBreaks + 1)))
                 return
@@ -177,7 +203,8 @@ enum HTMLText {
 
             var child = value.children
             while let current = child {
-                visit(current, preformatted: preformatted || tag == "pre", inheritedColor: color, inheritedBackground: background)
+                visit(current, preformatted: preformatted || tag == "pre", inheritedColor: color,
+                      inheritedBackground: background, inheritedWeight: weight)
                 child = current.pointee.next
             }
 
@@ -193,39 +220,48 @@ enum HTMLText {
         }
 
         private func cssColor(_ css: String?, properties: Set<String>) -> CaptureColor? {
+            cssValue(css, properties: properties) { CaptureColor(css: $0) }
+        }
+
+        private func cssValue<T>(_ css: String?, properties: Set<String>, parse: (String) -> T?) -> T? {
+            var ordinary: T?
             if let css {
                 for declaration in css.split(separator: ";").reversed() {
                     let fields = declaration.split(separator: ":", maxSplits: 1)
                     guard fields.count == 2, properties.contains(fields[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) else { continue }
-                    let value = fields[1].split(separator: "!", maxSplits: 1).first ?? fields[1]
-                    if let color = CaptureColor(css: String(value)) { return color }
+                    let parts = fields[1].split(separator: "!", maxSplits: 1)
+                    guard let value = parts.first.flatMap({ parse(String($0)) }) else { continue }
+                    if parts.count == 2, parts[1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "important" { return value }
+                    if ordinary == nil { ordinary = value }
                 }
             }
-            return nil
+            return ordinary
         }
 
-        private mutating func append(_ text: String, preformatted: Bool, color: CaptureColor?, background: CaptureColor?) {
+        private mutating func append(_ text: String, preformatted: Bool, color: CaptureColor?, background: CaptureColor?, bold: Bool) {
             let clean = String(text.unicodeScalars.filter { scalar in
                 let n = scalar.value
                 return (n >= 32 || n == 9 || n == 10) && n != 0xFFFC && n != 0xFFFE && n != 0xFFFF
             })
             if preformatted {
                 flushWhitespace()
-                emit(clean, color: color, background: background)
+                emit(clean, color: color, background: background, bold: bold)
                 return
             }
             for character in clean {
                 if character.isWhitespace {
                     pendingSpace = true
+                    pendingColor = color
                     pendingBackground = background
+                    pendingBold = bold
                 } else {
                     flushWhitespace()
-                    emit(String(character), color: color, background: background)
+                    emit(String(character), color: color, background: background, bold: bold)
                 }
             }
         }
 
-        private mutating func emit(_ text: String, color: CaptureColor? = nil, background: CaptureColor? = nil) {
+        private mutating func emit(_ text: String, color: CaptureColor? = nil, background: CaptureColor? = nil, bold: Bool = false) {
             guard !text.isEmpty else { return }
             let length = text.utf16.count
             let start = outputLength
@@ -239,6 +275,13 @@ enum HTMLText {
             }
             add(color, to: &colors)
             add(background, to: &backgroundRuns)
+            if bold {
+                if let last = boldRanges.indices.last, NSMaxRange(boldRanges[last]) == start {
+                    boldRanges[last].length += length
+                } else {
+                    boldRanges.append(NSRange(location: start, length: length))
+                }
+            }
             output += text
             outputLength += length
         }
@@ -264,15 +307,21 @@ enum HTMLText {
                     }
                     trim(&colors)
                     trim(&backgroundRuns)
+                    while let last = boldRanges.last, last.location >= end { boldRanges.removeLast() }
+                    if let last = boldRanges.indices.last, NSMaxRange(boldRanges[last]) > end {
+                        boldRanges[last].length = end - boldRanges[last].location
+                    }
                     let existing = output.reversed().prefix(while: { $0 == "\n" }).count
                     emit(String(repeating: "\n", count: max(0, pendingBreaks - existing)))
                 } else if pendingSpace, let last = output.last, !last.isWhitespace {
-                    emit(" ", background: pendingBackground)
+                    emit(" ", color: pendingColor, background: pendingBackground, bold: pendingBold)
                 }
             }
             pendingBreaks = 0
             pendingSpace = false
+            pendingColor = nil
             pendingBackground = nil
+            pendingBold = false
         }
     }
 }

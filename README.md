@@ -54,21 +54,21 @@ You can copy the built app to Applications and launch it from there instead. It 
 ## Capture an idea
 
 1. Open the destination presentation in Keynote. By default, captures go to Keynote’s front presentation. To keep using a specific open deck, pick it from **Destination** in the menu bar.
-2. Copy an image, screenshot, text, or a web selection. Press **Control–Option–Command–C**, or choose **Capture Clipboard** from the menu bar icon. If that shortcut is already taken, the menu command still works.
+2. Copy an image, screenshot, text, or a web selection. Press **Control–Option–Command–V**, or choose **Capture Clipboard** from the menu bar icon. If that shortcut is already taken, the menu command still works.
 3. The first time, allow **Keynote Capture** to control Keynote when macOS asks. If you declined it, check **System Settings → Privacy & Security → Automation**. No Accessibility or Screen Recording permission is needed.
 
 The helper appends one slide at the end using a blank layout from the presentation’s theme, with no title, body, or media placeholders. It recognizes blank layouts regardless of their language or name. If a custom theme has no blank layout, add an empty layout in Keynote and try again; no slide is added in the meantime.
 
-To type an idea directly, press **Control–Option–Command–Space** or choose **Quick Note…**. Press **Control–Option–Command–V** to close the dialog immediately and append in the background. A top-left notification confirms the slide or reports a failure. If it fails, reopen Quick Note to recover the full draft and its destination.
+To type an idea directly, press **Control–Option–Command–Space** or choose **Quick Note…**. Press **Command–Return** to close the dialog immediately and append in the background. A top-left notification confirms the slide or reports a failure. If it fails, reopen Quick Note to recover the full draft and its destination.
 
 The Quick Note **Destination** dropdown follows the menu bar by default and refreshes its list of open presentations each time you open it. After a successful append, Quick Note remembers your selection without changing where clipboard captures go. Saved decks are remembered across launches; unsaved decks are remembered for the current session. If a remembered deck is closed, reopen it or choose another destination. Choose **Use Menu Bar Destination** to switch back to the shared default on the next append.
 
 - **Images:** An actual clipboard image (including a copied local image file from Finder) takes priority over text. One image is added, centered and scaled to fit without stretching. Copying an image URL alone won’t download it.
-- **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept without adding extra space before paragraphs. Long captures aren’t shortened or moved into presenter notes. The text box may extend past the slide so you can resize it by hand.
-- **Rich text and HTML:** Editable Helvetica at one size per slide, with **0 pt Before Paragraph**. Foreground colors from RTF and inline HTML styling are kept. Web headings, paragraphs, line breaks, and lists remain readable; embedded media is discarded and remote resources aren’t fetched.
-- **Terminal.app:** Use Terminal’s regular **Copy** command to include formatting. Terminal captures are editable Menlo text that keeps indentation, syntax colors, and the pane background. Inline background highlights aren’t transferred. Terminal is detected when possible; choose **Capture Clipboard as Mono Text** to apply the same formatting to text from any app. A plain-text copy doesn’t contain the original colors.
+- **Plain text and Quick Notes:** Editable Menlo text with **Before Paragraph** set to **0 pt**. Line breaks and blank lines are kept. Dense captures shrink toward **25 pt** on standard widescreen slides (smaller on small slides). If the text still doesn't fit, the editable box can extend past the slide for you to adjust. No text is shortened or moved into presenter notes.
+- **Rich text and HTML:** Keeps text color and bold from RTF and HTML, including bold web headings. The text stays editable in Helvetica at one size per slide, with **0 pt Before Paragraph**. Other source formatting, such as italics, underlines, backgrounds, and font sizes, is dropped. Paragraphs, line breaks, and lists are kept; embedded media is discarded and remote resources aren’t fetched.
+- **Terminal.app:** Use Terminal’s regular **Copy** command to include formatting. Terminal captures are editable Menlo text that keeps indentation, syntax colors, and the pane background. Long lines shrink before wrapping, when possible. Inline background highlights aren’t transferred. Terminal is detected when possible; choose **Capture Clipboard as Mono Text** to apply the same formatting to text from any app. A plain-text copy doesn’t contain the original colors.
 
-Keynote may briefly open a temporary formatting slide for text captures. For colored captures, the temporary file contains the formatted slide preview. The file is removed after capture, and the helper never rewrites your clipboard.
+Keynote may briefly open a temporary formatting slide for text captures. For styled captures, the temporary file contains the formatted slide preview. The file is removed after capture, and the helper never rewrites your clipboard.
 
 ## Keyboard shortcuts
 
@@ -76,10 +76,10 @@ Open **Keyboard Shortcuts…** from the menu bar to assign, change, or clear glo
 
 | Command | Default shortcut |
 | --- | --- |
-| Capture Clipboard | **⌃⌥⌘C** |
+| Capture Clipboard | **⌃⌥⌘V** |
 | Capture Clipboard as Mono Text | **⌃⌥⇧⌘V** |
 | Quick Note… | **⌃⌥⌘Space** |
-| Append Slide (only inside Quick Note) | **⌃⌥⌘V** |
+| Append Slide (only inside Quick Note) | **⌘↩** |
 | Bring Keynote to Front | **⌃⌥⌘K** |
 | Bring Keynote to Front After Capture | None |
 
@@ -100,3 +100,5 @@ Quick Notes don’t check spelling or grammar or autocorrect your text. Editable
 ## Optional capture timestamp
 
 Choose **Add Capture Timestamp** from the Keynote Capture menu to turn it on or off. It’s off by default and the app remembers your choice. When enabled, new slides get a small, editable local-time label in the bottom-right corner, in `YYYY-MM-DD HH:mm:ss` format. This applies to both clipboard captures and Quick Notes and doesn’t change existing slides.
+
+Images and text boxes use nearly the full slide width with a small margin. When timestamps are on, they sit below the content. If very long text still extends into that bottom area, Keynote Capture gives the timestamp a separate column so it doesn’t cover the text.

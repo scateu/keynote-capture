@@ -229,7 +229,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func perform(_ command: ShortcutCommand) {
-        if let shortcut = shortcuts.shortcut(for: command), quickNote?.handleGlobalShortcut(shortcut) == true { return }
         guard let item = commands[command], let selector = item.action else { return }
         NSApp.sendAction(selector, to: self, from: item)
     }
