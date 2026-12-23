@@ -4,10 +4,23 @@ A standalone macOS menu bar app for turning the clipboard into a new slide in an
 
 ## Demo
 
-| Illustrated walkthrough | Live: Terminal → Keynote (7.5 s) | Live: Quick Note (6 s) |
-| --- | --- | --- |
-| <img src="docs/assets/keynote-capture-demo.gif" width="300" alt="Illustrated walkthrough of pinning a deck, enabling timestamps, and capturing images, plain text, rich text, Terminal output, and Quick Notes"> | <img src="docs/assets/keynote-capture-terminal-demo.gif" width="300" alt="Live demo of copying styled Terminal output, using the capture menu, and bringing Keynote forward with a new editable slide"> | <img src="docs/assets/keynote-capture-live-demo.gif" width="300" alt="Live demo of typing a Quick Note and appending it as an editable Keynote slide"> |
-| Pin a deck, add optional timestamps, and see five ways to capture to a blank-layout slide. | Copy styled code with `pbcopy`, then choose **Capture Clipboard as Mono Text**. With **Bring Keynote to Front After Capture** on, Keynote comes forward with the new slide. | Type a note and append it as an editable slide. |
+### Illustrated walkthrough
+
+Pin a deck, add optional timestamps, and see five ways to capture to a blank-layout slide.
+
+<img src="docs/assets/keynote-capture-demo.gif" alt="Illustrated walkthrough of pinning a deck, enabling timestamps, and capturing images, plain text, rich text, Terminal output, and Quick Notes">
+
+### Live: Terminal → Keynote (7.5 s)
+
+Copy styled code with `pbcopy`, then choose **Capture Clipboard as Mono Text**. With **Bring Keynote to Front After Capture** on, Keynote comes forward with the new slide.
+
+<img src="docs/assets/keynote-capture-terminal-demo.gif" alt="Live demo of copying styled Terminal output, using the capture menu, and bringing Keynote forward with a new editable slide">
+
+### Live: Quick Note (6 s)
+
+Type a note and append it as an editable slide.
+
+<img src="docs/assets/keynote-capture-live-demo.gif" alt="Live demo of typing a Quick Note and appending it as an editable Keynote slide">
 
 ## Download
 
